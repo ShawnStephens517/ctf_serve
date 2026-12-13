@@ -1,0 +1,7 @@
+<html>
+<head><title>Index of {{ .Path }}</title></head>
+<body>
+<h1>Index of {{ .Path }}</h1><hr><pre>{{ if .Parent }}<a href="../">../</a>
+{{ end }}{{ range .Rows }}<a href="{{ .Href }}">{{ .Display }}</a>{{ .Pad }}{{ .Date }}{{ .Size }}
+{{ end }}</pre><hr></body>
+</html>

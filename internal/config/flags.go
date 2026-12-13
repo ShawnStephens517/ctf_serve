@@ -47,7 +47,7 @@ func Parse(args []string, getenv func(string) string, errOut io.Writer) (*Config
 	}
 
 	var c Config
-	var header string
+	var header, theme string
 	var version bool
 	fs.StringVarP(&c.Directory, "dir", "d", dir, "directory to serve")
 	fs.StringVarP(&c.IP, "bind", "b", bind, "IP address to bind to")
@@ -62,6 +62,13 @@ func Parse(args []string, getenv func(string) string, errOut io.Writer) (*Config
 	fs.StringVar(&c.KeyFile, "key", "", "PEM private key for --cert")
 	fs.BoolVar(&c.TLSStrict, "tls-strict", false, "CNSA 2.0 style: accept only the SecP384r1MLKEM1024 hybrid group (no X25519; browsers may fail)")
 	fs.BoolVar(&c.NoHTTP, "no-http", false, "with --tls: do not start the plain HTTP listener")
+	fs.StringVar(&theme, "theme", "", "page theme: dark (default), light, auto, nginx, apache. --server-header nginx|apache picks the matching classic page")
+	fs.BoolVar(&c.ShowHidden, "show-hidden", false, "list and serve dotfiles (hidden by default)")
+	fs.BoolVar(&c.NoListing, "no-listing", false, "do not list folders (404); files are still served by exact path")
+	fs.StringArrayVar(&c.Allow, "allow", nil, "only serve files matching this glob, e.g. '*.sh' (repeatable)")
+	fs.StringArrayVar(&c.Deny, "deny", nil, "never serve names or paths matching this glob, e.g. '*.key' (repeatable; wins over --allow)")
+	fs.BoolVar(&c.HashCache, "hash-cache", false, "remember file hashes in memory until the file changes")
+	fs.Int64Var(&c.HashMaxMB, "hash-max-mb", 1024, "largest file in MiB the hash feature will read (0 = no limit)")
 	fs.BoolVar(&version, "version", false, "print version and exit")
 	if ExtraFlags != nil {
 		ExtraFlags(fs, getenv)
@@ -81,6 +88,9 @@ func Parse(args []string, getenv func(string) string, errOut io.Writer) (*Config
 		return nil, false, err
 	}
 	c.ServerHeader = h
+	if c.Theme, err = ResolveTheme(theme, h); err != nil {
+		return nil, false, err
+	}
 	if fs.NArg() > 0 {
 		return nil, false, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}

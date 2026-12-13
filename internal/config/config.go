@@ -8,9 +8,12 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/shawnstephens517/ctf_serve/internal/listing"
 )
 
 // DefaultPort is a non-privileged port so the binary works without root.
@@ -35,6 +38,35 @@ type Config struct {
 	KeyFile   string
 	TLSStrict bool // only the P-384 + ML-KEM-1024 hybrid group
 	NoHTTP    bool // with TLS: do not start the plain HTTP listener
+
+	Theme       string   // resolved: dark, light, auto, nginx or apache
+	ShowHidden  bool     // serve and list dotfiles
+	NoListing   bool     // do not list directories (404); files still served by exact path
+	Allow, Deny []string // glob filters (see --allow/--deny)
+	HashCache   bool     // cache file digests in memory
+	HashMaxMB   int64    // largest file (MiB) the hash button will read; 0 = unlimited
+}
+
+// ResolveTheme picks the page theme. An explicit --theme wins. Otherwise a
+// Server header that looks like nginx or Apache selects the matching classic
+// page, and everything else gets the default dark theme.
+func ResolveTheme(theme, serverHeader string) (string, error) {
+	if theme != "" {
+		t := strings.ToLower(theme)
+		for _, ok := range listing.Themes {
+			if t == ok {
+				return t, nil
+			}
+		}
+		return "", fmt.Errorf("unknown theme %q (use %s)", theme, strings.Join(listing.Themes, ", "))
+	}
+	switch h := strings.ToLower(serverHeader); {
+	case strings.HasPrefix(h, "nginx"):
+		return listing.ThemeNginx, nil
+	case strings.HasPrefix(h, "apache"):
+		return listing.ThemeApache, nil
+	}
+	return listing.ThemeDark, nil
 }
 
 // TLSAddr returns the host:port HTTPS listen address.
@@ -97,6 +129,14 @@ func (c *Config) Validate() error {
 		}
 		if !c.NoHTTP && c.TLSPort == c.Port {
 			return fmt.Errorf("--tls-port and --port are both %d", c.Port)
+		}
+	}
+	if c.HashMaxMB < 0 {
+		return errors.New("--hash-max-mb must be 0 or more")
+	}
+	for _, g := range append(append([]string(nil), c.Allow...), c.Deny...) {
+		if _, err := path.Match(g, ""); err != nil {
+			return fmt.Errorf("bad glob %q: %w", g, err)
 		}
 	}
 	abs, err := filepath.Abs(c.Directory)

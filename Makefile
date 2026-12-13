@@ -4,10 +4,25 @@ GOFLAGS_BUILD = -trimpath -ldflags "-s -w"
 export CGO_ENABLED = 0
 PKG = ./cmd/ctf_serve
 
-.PHONY: test all linux macos windows loot clean help
+.PHONY: test all linux macos windows loot clean help frontend fuzz sizecheck
 
 test:
 	go vet ./... && go test -race ./...
+
+# Rebuild the committed web/assets from frontend/ (needs Node 22+).
+frontend:
+	cd frontend && npm ci --ignore-scripts && npm run lint && npm run build
+
+fuzz:
+	go test ./internal/server -run '^$$' -fuzz '^FuzzResolve$$' -fuzztime 30s
+	go test ./internal/server -run '^$$' -fuzz '^FuzzRequestPath$$' -fuzztime 30s
+
+# Build both Linux variants and enforce the 15 MB cap.
+sizecheck:
+	mkdir -p bin
+	GOOS=linux GOARCH=amd64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_linux_amd64 $(PKG)
+	GOOS=linux GOARCH=amd64 go build -tags loot $(GOFLAGS_BUILD) -o bin/ctf_serve_loot_linux_amd64 $(PKG)
+	scripts/sizecheck.sh 15000000 bin/ctf_serve_linux_amd64 bin/ctf_serve_loot_linux_amd64
 
 all: linux macos windows
 
@@ -40,5 +55,8 @@ help:
 	@echo "  make macos            Build the macOS binaries (Intel and ARM)"
 	@echo "  make loot             Build the upload (loot) binary for this machine"
 	@echo "  make windows          Build the Windows binary"
+	@echo "  make frontend         Rebuild the embedded CSS/JS from frontend/ (Node 22+)"
+	@echo "  make sizecheck        Build Linux binaries and enforce the 15 MB cap"
+	@echo "  make fuzz             Run the path/range fuzzers for 30s each"
 	@echo "  make all              Build all binaries (Linux, macOS, Windows)"
 	@echo "  make clean            Clean up built binaries"

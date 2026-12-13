@@ -137,7 +137,7 @@ func TestMethodsAndRange(t *testing.T) {
 	}
 }
 
-func TestServerHeaderAndIcons(t *testing.T) {
+func TestServerHeaderAndAssets(t *testing.T) {
 	ts, _, _ := newTestServer(t, Options{ServerHeader: "nginx/1.24.0"})
 	resp, err := http.Get(ts.URL + "/hello.txt")
 	must(t, err)
@@ -145,11 +145,13 @@ func TestServerHeaderAndIcons(t *testing.T) {
 	if resp.Header.Get("Server") != "nginx/1.24.0" {
 		t.Errorf("Server=%q", resp.Header.Get("Server"))
 	}
-	resp, err = http.Get(ts.URL + "/.ctf_serve/icons/folder-open-regular.svg")
-	must(t, err)
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Errorf("icon: %d", resp.StatusCode)
+	for _, a := range []string{"app.js", "app.css"} {
+		resp, err = http.Get(ts.URL + "/.ctf_serve/assets/" + a)
+		must(t, err)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Errorf("asset %s: %d", a, resp.StatusCode)
+		}
 	}
 	ts2, _, _ := newTestServer(t, Options{})
 	resp, _ = http.Get(ts2.URL + "/hello.txt")
