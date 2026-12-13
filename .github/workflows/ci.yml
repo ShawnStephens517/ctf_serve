@@ -32,6 +32,7 @@ jobs:
           go-version-file: go.mod
       - run: go test ./internal/server -run '^$' -fuzz '^FuzzResolve$' -fuzztime 30s
       - run: go test ./internal/server -run '^$' -fuzz '^FuzzRequestPath$' -fuzztime 30s
+      - run: go test ./internal/access -run '^$' -fuzz '^FuzzVerify$' -fuzztime 30s
 
   frontend:
     name: Frontend (TypeScript)

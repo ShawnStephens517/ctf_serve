@@ -25,7 +25,7 @@ func init() {
 
 // startLoot validates the upload flags and, when --upload is set, starts the
 // upload listener. The returned channel yields its final error.
-func startLoot(ctx context.Context, cancel context.CancelFunc, cfg *config.Config, so server.Options, out io.Writer, wrap server.ListenerWrapper) (<-chan error, error) {
+func startLoot(ctx context.Context, cancel context.CancelFunc, cfg *config.Config, so server.Options, out io.Writer, wrap, guard server.ListenerWrapper) (<-chan error, error) {
 	lc, err := lootFlags.Resolve(cfg.Directory, cfg.Port, cfg.Quiet)
 	if err != nil || lc == nil {
 		return nil, err
@@ -58,7 +58,7 @@ func startLoot(ctx context.Context, cancel context.CancelFunc, cfg *config.Confi
 	}
 	go func() {
 		defer h.Close()
-		err := server.Serve(ctx, addr, h, wrap, onListen)
+		err := server.Serve(ctx, addr, h, server.Chain(guard, wrap), onListen)
 		if err != nil {
 			cancel()
 		}

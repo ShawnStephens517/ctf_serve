@@ -62,6 +62,20 @@ Then `chmod +x ctf_serve_*` on Linux/macOS.
 | `--deny GLOB` | none | Never serve matching names or paths, e.g. `--deny '*.key'`. Wins over `--allow` |
 | `--hash-cache` | off | Remember file hashes in memory until the file changes |
 | `--hash-max-mb` | `1024` | Biggest file the hash button will read (`0` = no limit) |
+| `--auth user:pass` | off | Require a login (HTTP Basic). Password 8+ chars |
+| `--auth-token T` | off | Require this token (16+ chars) instead of, or as well as, `--auth` |
+| `--auto-token` | off | Make a random token and print a ready-to-paste URL |
+| `--allow-ip LIST` | any | Only accept these IPs/CIDRs, e.g. `10.0.0.0/8,192.0.2.7` |
+| `--deny-ip LIST` | none | Refuse these IPs/CIDRs. Wins over `--allow-ip` |
+| `--trust-proxy` | off | Take the client IP from the right-most `X-Forwarded-For` |
+| `--max-conns` | `512` | Most connections at once per port (`0` = no limit) |
+| `--share FILE` | none | Print a signed, expiring link for one file. Repeat for more |
+| `--ttl` | `15m` | How long `--share` links last (max `168h`) |
+| `--once` | off | `--share` links work for one download |
+| `--max-downloads N` | `0` | `--share` links work for N downloads |
+| `--link-host H[:P]` | auto | Host to put in printed links |
+| `--timeout D` | off | Shut down after this long, e.g. `30m` |
+| `--exit-after-once` | off | Shut down when every `--share` link is used up |
 | `--tls` | off | Turn on HTTPS (post-quantum, see below) |
 | `--tls-port` | `8443` | HTTPS port |
 | `--tls-strict` | off | Only the strongest key exchange |
@@ -69,7 +83,36 @@ Then `chmod +x ctf_serve_*` on Linux/macOS.
 | `--cert`, `--key` | auto | Use your own certificate |
 | `--version` | | Print version |
 
-You can also set `CTF_SERVE_DIR`, `CTF_SERVE_BIND`, and `CTF_SERVE_PORT`. Flags win.
+You can also set `CTF_SERVE_DIR`, `CTF_SERVE_BIND`, and `CTF_SERVE_PORT`. Flags win. Put secrets in `CTF_SERVE_AUTH` and `CTF_SERVE_AUTH_TOKEN` so they do not show up in `ps`.
+
+## Access control
+
+All of this is in the normal build. Turn on `--tls` too, or logins and cookies cross the network in clear text (the server warns you).
+
+```bash
+# Login with a user and password (use the env var so ps cannot see it)
+CTF_SERVE_AUTH=bob:correct-horse ./ctf_serve --tls
+
+# Random token, prints a URL you can paste into a browser
+./ctf_serve --auto-token
+curl -H 'Authorization: Bearer <token>' http://host:8080/file
+
+# Only your lab network may connect
+./ctf_serve --allow-ip 10.10.0.0/16
+
+# One file, one download, gone in 10 minutes, then the server exits
+./ctf_serve --share payload.bin --ttl 10m --once --exit-after-once --timeout 1h
+```
+
+How it works:
+
+- **Login.** Basic or Bearer. A `?token=` in the URL is swapped for a cookie and removed from the address bar on the first visit. The access log never prints `token` or `sig` values.
+- **Lockout.** Wrong passwords or tokens drain a per-IP bucket (5 tries, then one more every 10 seconds). While it is empty even the right password gets `429`. IPv6 clients count per /64.
+- **IP lists.** Refused clients are dropped before any data is read. `X-Forwarded-For` is ignored unless you pass `--trust-proxy`, and then only the right-most entry counts, because the left ones are written by the client.
+- **Share links.** The link holds an HMAC-SHA256 signature over the exact path, the expiry and a use limit. The key is random per run and lives in memory, so links die when the server stops. A link opens that one file and nothing else, and it skips the login. The IP list and lockout still apply. Without a login the other files are open anyway, so use `--auth` or `--auto-token` with `--share`.
+- **One-time links.** The first `GET` uses the link up, even if the transfer breaks, so `curl -C -` resume will not work on them. `HEAD` does not use it up.
+- **Limits.** `--max-conns` caps open connections. `--timeout` stops a forgotten server.
+- When logins are on, the copy-command buttons do not add credentials. Add `-u user:pass` or the header yourself.
 
 ## The web page
 
