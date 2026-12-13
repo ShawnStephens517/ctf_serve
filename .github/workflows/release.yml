@@ -116,7 +116,7 @@ jobs:
           upload-release-assets: false
 
       - name: SLSA build provenance for every binary
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/ctf_serve_*
       - name: Attach the SBOM to the provenance
