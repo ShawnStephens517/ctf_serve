@@ -28,6 +28,10 @@ windows:
 	@echo "Building Windows binary..."
 	GOOS=windows GOARCH=amd64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_windows_amd64.exe $(PKG)
 
+loot:
+	@echo "Building host binary with upload (loot) support..."
+	CGO_ENABLED=0 go build -tags loot -trimpath -ldflags "-s -w" -o bin/ctf_serve_loot ./cmd/ctf_serve
+
 clean:
 	@echo "Cleaning up..."
 	rm -rf bin
