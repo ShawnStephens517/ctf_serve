@@ -16,6 +16,7 @@
 <input id="filter" class="js-only" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" spellcheck="false">
 <label class="js-only">Copy as <select id="fmt"><option value="curl">curl</option><option value="wget">wget</option><option value="powershell">PowerShell</option><option value="certutil">certutil</option></select></label>
 <label class="js-only">Hash <select id="algo"><option value="sha256">sha256</option><option value="sha1">sha1</option><option value="md5">md5</option><option value="sha512">sha512</option></select></label>
+{{ if and .Zip .Rows }}<a class="zip" href="?zip" rel="nofollow" download>Download as .zip</a>{{ end }}
 <span class="count">{{ len .Rows }} items</span>
 </div>
 <table class="files">

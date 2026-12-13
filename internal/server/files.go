@@ -37,6 +37,7 @@ type fileHandler struct {
 	sig       string // Server header value, for the Apache footer
 	noListing bool
 	hasher    *hasher
+	zip       *zipper
 }
 
 // resolve turns a request path into a clean root-relative path ("." for the
@@ -91,6 +92,10 @@ func (h *fileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, u.String(), http.StatusMovedPermanently)
 			return
 		}
+		if _, ok := r.URL.Query()["zip"]; ok {
+			h.serveZip(w, r, rel)
+			return
+		}
 		h.list(w, r, f, rel)
 		return
 	}
@@ -141,7 +146,7 @@ func (h *fileHandler) list(w http.ResponseWriter, r *http.Request, dir *os.File,
 	key, order := listing.ParseSort(r.URL.Query())
 	body, err := listing.Render(listing.Params{
 		Path: urlPath, Entries: entries, Theme: h.theme, Sort: key, Order: order,
-		Signature: apacheSignature(h.sig), Host: host, Port: port,
+		Signature: apacheSignature(h.sig), Host: host, Port: port, Zip: true,
 	})
 	if err != nil {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)

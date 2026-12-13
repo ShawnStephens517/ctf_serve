@@ -125,3 +125,34 @@ func TestPhaseAFlags(t *testing.T) {
 		t.Error("bad theme accepted")
 	}
 }
+
+func TestZipFlags(t *testing.T) {
+	c, _, err := Parse([]string{"--zip-deflate", "--zip-max-mb", "10", "--zip-max-files", "5"}, env(nil), &bytes.Buffer{})
+	if err != nil || !c.ZipDeflate || c.ZipMaxMB != 10 || c.ZipMaxFiles != 5 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	d, _, _ := Parse(nil, env(nil), &bytes.Buffer{})
+	if d.ZipDeflate || d.ZipMaxMB != 4096 || d.ZipMaxFiles != 10000 {
+		t.Errorf("defaults %+v", d)
+	}
+	c.Directory = t.TempDir()
+	c.ZipMaxMB = -1
+	if err := c.Validate(); err == nil {
+		t.Error("negative cap accepted")
+	}
+}
+
+func TestLinkHostWithoutShare(t *testing.T) {
+	c, _, err := Parse([]string{"--link-host", "files.example"}, env(nil), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Directory = t.TempDir()
+	if err := c.Validate(); err != nil {
+		t.Errorf("--link-host alone should be allowed (loot drop links use it): %v", err)
+	}
+	c.LinkHost = "http://evil"
+	if err := c.Validate(); err == nil {
+		t.Error("bad link host accepted")
+	}
+}

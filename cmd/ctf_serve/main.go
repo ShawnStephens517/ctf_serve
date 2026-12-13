@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -57,6 +58,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		Theme: cfg.Theme, ShowHidden: cfg.ShowHidden, NoListing: cfg.NoListing,
 		Allow: cfg.Allow, Deny: cfg.Deny,
 		HashCache: cfg.HashCache, HashMaxBytes: cfg.HashMaxMB << 20,
+		ZipDeflate: cfg.ZipDeflate, ZipMaxMB: cfg.ZipMaxMB, ZipMaxFiles: cfg.ZipMaxFiles,
 	}
 	filter := access.NewIPFilter(cfg.AllowIP, cfg.DenyIP)
 	opts.Access = access.GateConfig{Filter: filter, Limiter: access.NewFailLimiter(5, 10*time.Second), TrustProxy: cfg.TrustProxy}
@@ -78,6 +80,12 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 			banner(out)
 		}
 	}
+	closeLoot, err := setupLoot(cfg, &opts)
+	if err != nil {
+		fmt.Fprintln(errOut, "error:", err)
+		return 2
+	}
+	defer closeLoot()
 	srv, err := server.New(opts)
 	if err != nil {
 		fmt.Fprintln(errOut, "error:", err)
@@ -125,7 +133,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 2
 	}
 
-	lootDone, err := startLoot(ctx, cancel, cfg, opts, out, wrap, guard)
+	lootDone, err := startLoot(ctx, cancel, cfg, srv, opts, out, wrap, guard)
 	if err != nil {
 		fmt.Fprintln(errOut, "error:", err)
 		return 2
@@ -193,24 +201,39 @@ func banner(w io.Writer) {
 		"\\___) (__) (__)(____)(____/(____)(__\\_) \\__/ (____)\n\n")
 }
 
-// linkBase returns scheme://host:port for printed URLs.
+// linkBase returns scheme://host:port for printed download URLs.
 func linkBase(cfg *config.Config) string {
-	scheme, port := "http", cfg.Port
 	if cfg.TLS {
-		scheme, port = "https", cfg.TLSPort
+		return linkBaseAt(cfg, "https", cfg.TLSPort)
 	}
+	return linkBaseAt(cfg, "http", cfg.Port)
+}
+
+// linkBaseAt returns scheme://host:port for a listener on port. A --link-host
+// without a port is used with port; one with a port is used as given for the
+// download listener, and only its host part for any other port.
+func linkBaseAt(cfg *config.Config, scheme string, port int) string {
 	host := cfg.LinkHost
-	if host == "" {
-		host = cfg.IP
-		if a, err := netip.ParseAddr(cfg.IP); err == nil && a.IsUnspecified() {
-			host = firstLocalIP()
+	if host != "" {
+		if h, p, err := net.SplitHostPort(host); err == nil {
+			if p == strconv.Itoa(port) || port == cfg.Port || port == cfg.TLSPort {
+				return scheme + "://" + host
+			}
+			host = h
 		}
 		if a, err := netip.ParseAddr(host); err == nil && a.Is6() {
 			host = "[" + host + "]"
 		}
-		host += ":" + strconv.Itoa(port)
+		return scheme + "://" + host + ":" + strconv.Itoa(port)
 	}
-	return scheme + "://" + host
+	host = cfg.IP
+	if a, err := netip.ParseAddr(cfg.IP); err == nil && a.IsUnspecified() {
+		host = firstLocalIP()
+	}
+	if a, err := netip.ParseAddr(host); err == nil && a.Is6() {
+		host = "[" + host + "]"
+	}
+	return scheme + "://" + net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port))
 }
 
 func firstLocalIP() string {

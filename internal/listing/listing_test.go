@@ -201,3 +201,18 @@ func TestAssetsEmbeddedAndSmall(t *testing.T) {
 		t.Error("no asset version")
 	}
 }
+
+func TestZipLink(t *testing.T) {
+	es := []Entry{{Name: "a.txt", Size: 1}}
+	on, _ := Render(Params{Path: "/x/", Entries: es, Zip: true})
+	off, _ := Render(Params{Path: "/x/", Entries: es})
+	empty, _ := Render(Params{Path: "/x/", Zip: true})
+	if !strings.Contains(string(on), `href="?zip"`) || strings.Contains(string(off), "?zip") || strings.Contains(string(empty), "?zip") {
+		t.Error("zip link placement wrong")
+	}
+	for _, th := range []string{ThemeNginx, ThemeApache} {
+		if b, _ := Render(Params{Path: "/x/", Entries: es, Zip: true, Theme: th}); strings.Contains(string(b), "zip") {
+			t.Errorf("%s page must stay a classic index", th)
+		}
+	}
+}

@@ -1,0 +1,18 @@
+/* Extras for the upload page; the base look comes from app.css. No inline styles (CSP style-src 'self'). */
+[hidden]{display:none!important}
+h2{font-size:1rem;font-weight:600;margin:24px 0 10px}
+.dropzone{background:var(--panel);border:2px dashed var(--line);border-radius:10px;padding:18px 20px;margin-bottom:16px}
+.dropzone.over{border-color:var(--accent);background:var(--hover)}
+.dropzone p{margin:8px 0}
+.dz-hint,.hint{color:var(--mute);font-size:.9rem}
+input[type=file]{color:var(--text);max-width:100%}
+.dropzone button{padding:6px 16px;font-size:.95rem;background:var(--accent);border-color:var(--accent);color:#fff}
+.progress{margin-bottom:12px;color:var(--mute)}
+progress{width:min(100%,320px);height:10px;vertical-align:middle;accent-color:var(--accent)}
+#status.bad{color:#f85149}
+.c-hash{white-space:normal;word-break:break-all}
+.c-hash code{font-size:.78rem;background:var(--code);padding:1px 6px;border-radius:4px}
+.recv .c-name{width:26%;white-space:normal;word-break:break-all}
+.recv .c-hash{width:58%}
+.recv .c-size{white-space:nowrap}
+@media (max-width:640px){.recv .c-date{display:none}.recv .c-name{width:35%}.recv .c-hash{width:50%}}

@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "build": "npm run typecheck && esbuild src/app.ts --bundle --minify --target=es2020 --legal-comments=none --outfile=../web/assets/app.js && esbuild src/style.css --minify --legal-comments=none --outfile=../web/assets/app.css",
+    "build": "npm run typecheck && esbuild src/app.ts --bundle --minify --target=es2020 --legal-comments=none --outfile=../web/assets/app.js && esbuild src/style.css --minify --legal-comments=none --outfile=../web/assets/app.css && esbuild src/upload.ts --bundle --minify --target=es2020 --legal-comments=none --outfile=../web/assets/upload.js && esbuild src/upload.css --minify --legal-comments=none --outfile=../web/assets/upload.css",
     "audit": "npm audit --audit-level=moderate",
     "check": "npm run lint && npm run build"
   },
