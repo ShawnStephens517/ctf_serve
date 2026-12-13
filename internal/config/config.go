@@ -16,6 +16,9 @@ import (
 // DefaultPort is a non-privileged port so the binary works without root.
 const DefaultPort = 8080
 
+// DefaultTLSPort is the non-privileged default HTTPS port.
+const DefaultTLSPort = 8443
+
 // Config is the fully validated runtime configuration.
 type Config struct {
 	Directory    string // absolute, existing directory
@@ -25,6 +28,18 @@ type Config struct {
 	NoBanner     bool
 	Interactive  bool
 	ServerHeader string // resolved header value; empty means "send none"
+
+	TLS       bool   // serve HTTPS (post-quantum hybrid, TLS 1.3 only)
+	TLSPort   int    // HTTPS port
+	CertFile  string // optional PEM certificate; empty = self-signed in memory
+	KeyFile   string
+	TLSStrict bool // only the P-384 + ML-KEM-1024 hybrid group
+	NoHTTP    bool // with TLS: do not start the plain HTTP listener
+}
+
+// TLSAddr returns the host:port HTTPS listen address.
+func (c Config) TLSAddr() string {
+	return net.JoinHostPort(c.IP, strconv.Itoa(c.TLSPort))
 }
 
 // Addr returns the host:port listen address.
@@ -68,6 +83,21 @@ func (c *Config) Validate() error {
 	}
 	if _, err := netip.ParseAddr(c.IP); err != nil {
 		return fmt.Errorf("invalid IP address %q", c.IP)
+	}
+	if !c.TLS {
+		if c.TLSStrict || c.NoHTTP || c.CertFile != "" || c.KeyFile != "" {
+			return errors.New("--tls-strict, --no-http, --cert and --key require --tls")
+		}
+	} else {
+		if c.TLSPort < 1 || c.TLSPort > 65535 {
+			return fmt.Errorf("invalid TLS port %d (must be 1-65535)", c.TLSPort)
+		}
+		if (c.CertFile == "") != (c.KeyFile == "") {
+			return errors.New("--cert and --key must be given together")
+		}
+		if !c.NoHTTP && c.TLSPort == c.Port {
+			return fmt.Errorf("--tls-port and --port are both %d", c.Port)
+		}
 	}
 	abs, err := filepath.Abs(c.Directory)
 	if err != nil {
