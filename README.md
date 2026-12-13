@@ -40,6 +40,8 @@ Check your download against `SHA256SUMS` from the same release:
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
+That only catches a corrupt download. To prove the checksums came from this repo's release workflow (signed with Sigstore, with SLSA provenance and an SBOM), run `scripts/verify-release.sh`. See [docs/RELEASING.md](docs/RELEASING.md).
+
 Then `chmod +x ctf_serve_*` on Linux/macOS.
 
 **Normal vs. upload build:** the normal build can only *serve* files. It has no upload code at all, so it cannot be tricked into accepting files. The `_loot` build adds uploads, and you still have to turn them on with `--upload`.

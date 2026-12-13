@@ -23,7 +23,8 @@ pin it, for example `curl --pinnedpubkey` or checking the browser warning.
   (Chrome, Firefox, Edge, Safari) offer `X25519MLKEM768`. curl/OpenSSL older
   than 3.5 cannot connect at all. That is intentional. With `--tls-strict` most
   browsers will fail because they do not offer `SecP384r1MLKEM1024`.
-- **Signatures are still classical.** Go has no ML-DSA certificates yet, so
+- **Signatures are still classical** (see [PQ-SIGNATURES-RESEARCH.md](PQ-SIGNATURES-RESEARCH.md)).
+  Go has no ML-DSA certificates yet, so
   the certificate signature is ECDSA P-384. Harvest-now-decrypt-later (the
   main threat) is covered by the key exchange; an attacker with a quantum
   computer could forge the signature only at connection time.

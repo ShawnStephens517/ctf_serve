@@ -4,7 +4,7 @@ GOFLAGS_BUILD = -trimpath -ldflags "-s -w"
 export CGO_ENABLED = 0
 PKG = ./cmd/ctf_serve
 
-.PHONY: test all linux macos windows loot clean help frontend fuzz sizecheck
+.PHONY: test all linux macos windows loot clean help frontend fuzz sizecheck release repro
 
 test:
 	go vet ./... && go test -race ./...
@@ -25,6 +25,14 @@ sizecheck:
 	GOOS=linux GOARCH=amd64 go build -tags loot $(GOFLAGS_BUILD) -o bin/ctf_serve_loot_linux_amd64 $(PKG)
 	scripts/sizecheck.sh 15000000 bin/ctf_serve_linux_amd64 bin/ctf_serve_loot_linux_amd64
 	scripts/noloot.sh bin/ctf_serve_linux_amd64
+
+# Reproducible build of every release target into dist/ (same script CI uses).
+release:
+	scripts/build-release.sh $${VERSION:-dev} dist
+
+# Prove two checkouts at different paths build identical binaries (needs a clean git tree).
+repro:
+	scripts/repro-check.sh
 
 all: linux macos windows
 
@@ -60,5 +68,7 @@ help:
 	@echo "  make frontend         Rebuild the embedded CSS/JS from frontend/ (Node 22+)"
 	@echo "  make sizecheck        Build Linux binaries and enforce the 15 MB cap"
 	@echo "  make fuzz             Run the path/range fuzzers for 30s each"
+	@echo "  make release          Reproducible build of all targets into dist/"
+	@echo "  make repro            Check the build is reproducible"
 	@echo "  make all              Build all binaries (Linux, macOS, Windows)"
 	@echo "  make clean            Clean up built binaries"
