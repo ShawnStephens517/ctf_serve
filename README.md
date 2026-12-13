@@ -88,9 +88,6 @@ curl -F file=@secrets.zip "http://HOST:8445/?token=$TOKEN"
 # Delete a file
 curl -X DELETE -H "Authorization: Bearer $TOKEN" http://HOST:8445/secrets.zip
 
-# wget (no PUT, so use POST)
-wget -qO- --post-file=secrets.zip --header="Authorization: Bearer $TOKEN" http://HOST:8445/
-
 # PowerShell
 Invoke-RestMethod -Method Put -InFile .\secrets.zip -Headers @{Authorization="Bearer $TOKEN"} http://HOST:8445/secrets.zip
 ```
