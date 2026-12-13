@@ -1,75 +1,136 @@
-name: Build and Release Binaries
+name: Release
 
+# Tag push (v*) builds, rebuilds independently to prove reproducibility, then
+# signs and publishes. Manual runs (workflow_dispatch) do everything except
+# publish, so the pipeline can be tested without a tag.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
+
 jobs:
   build:
-    name: Build ${{ matrix.os }}/${{ matrix.arch }} (${{ matrix.variant }})
+    name: Build (reproducible)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        os: [linux, macos, windows]
-        arch: [amd64, arm64]
-        variant: [standard, loot]
+    outputs:
+      sums: ${{ steps.hash.outputs.sums }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-
-      - name: Build static binary
-        env:
-          CGO_ENABLED: "0"
-          VERSION: ${{ github.ref_name }}
+      - name: Tag must point at a commit on main
+        if: github.ref_type == 'tag'
         run: |
-          set -euo pipefail
-          goos="${{ matrix.os }}"
-          [ "$goos" = "macos" ] && goos=darwin
-          name="ctf_serve_${{ matrix.os }}_${{ matrix.arch }}"
-          tags=""
-          if [ "${{ matrix.variant }}" = "loot" ]; then
-            name="${name}_loot"
-            tags="loot"
-          fi
-          [ "$goos" = "windows" ] && name="${name}.exe"
-          mkdir -p dist
-          GOOS="$goos" GOARCH="${{ matrix.arch }}" go build -trimpath -tags "$tags" \
-            -ldflags "-s -w -X main.version=${VERSION}" -o "dist/${name}" ./cmd/ctf_serve
-
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "tag $GITHUB_REF_NAME is not on main; refusing to release" >&2; exit 1; }
+      - name: Build all targets
+        run: scripts/build-release.sh "$VERSION" dist
+      - name: Size cap and no-loot checks
+        run: |
+          scripts/sizecheck.sh 15000000 dist/ctf_serve_*
+          scripts/noloot.sh $(ls dist/ctf_serve_* | grep -v _loot)
+      - id: hash
+        run: echo "sums=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: ctf_serve_${{ matrix.os }}_${{ matrix.arch }}_${{ matrix.variant }}
+          name: dist
           path: dist/*
           if-no-files-found: error
 
-  release:
-    name: Create Release
+  rebuild:
+    name: Independent rebuild must match
     runs-on: ubuntu-latest
     needs: build
-    permissions:
-      contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: some/other/checkout/path
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: some/other/checkout/path/go.mod
+      - run: some/other/checkout/path/scripts/build-release.sh "$VERSION" "$RUNNER_TEMP/dist2"
+      - name: Compare with the build job
+        env:
+          EXPECTED: ${{ needs.build.outputs.sums }}
+        run: |
+          actual=$(sha256sum "$RUNNER_TEMP/dist2/SHA256SUMS" | cut -d' ' -f1)
+          [ "$actual" = "$EXPECTED" ] || { echo "NOT reproducible: $actual != $EXPECTED" >&2; exit 1; }
+          echo "rebuild matches ($actual)"
+
+  publish:
+    name: Sign, SBOM, provenance, publish
+    runs-on: ubuntu-latest
+    needs: [build, rebuild]
+    permissions:
+      contents: write      # create the release
+      id-token: write      # keyless signing (Sigstore) and attestations
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          path: binaries
-          merge-multiple: true
+          name: dist
+          path: dist
 
-      - name: Generate SHA-256 checksums
-        working-directory: binaries
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign the checksum file (keyless)
         run: |
-          sha256sum ctf_serve_* | sort -k2 > SHA256SUMS
-          cat SHA256SUMS
+          cosign sign-blob --yes \
+            --bundle dist/SHA256SUMS.sigstore.json \
+            dist/SHA256SUMS
 
-      - uses: softprops/action-gh-release@v2
+      - name: SBOM (SPDX + CycloneDX) from go.mod
+        uses: anchore/sbom-action@v0
         with:
-          files: binaries/*
-          generate_release_notes: true
+          path: .
+          artifact-name: ctf_serve.spdx.json
+          output-file: dist/ctf_serve.spdx.json
+          format: spdx-json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          output-file: dist/ctf_serve.cdx.json
+          format: cyclonedx-json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: SLSA build provenance for every binary
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/ctf_serve_*
+      - name: Attach the SBOM to the provenance
+        uses: actions/attest-sbom@v2
+        with:
+          subject-path: dist/ctf_serve_linux_amd64
+          sbom-path: dist/ctf_serve.spdx.json
+
+      - name: Publish release (tags only)
+        if: github.ref_type == 'tag'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --notes "Verify before use: see docs/RELEASING.md. SHA256SUMS is signed (SHA256SUMS.sigstore.json); every binary has SLSA provenance."
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: dist-signed-dryrun
+          path: dist/*

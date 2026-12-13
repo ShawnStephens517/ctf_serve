@@ -58,6 +58,27 @@ jobs:
           git diff --exit-code -- web/assets || {
             echo "web/assets is stale: run 'make frontend' and commit the result" >&2; exit 1; }
 
+  reproducible:
+    name: Reproducible build check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Two checkouts at different paths give identical binaries
+        run: scripts/repro-check.sh
+
+  actionlint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+
   build-matrix:
     name: Cross-compile check
     runs-on: ubuntu-latest
