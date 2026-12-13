@@ -46,6 +46,9 @@ type Config struct {
 	Allow, Deny []string // glob filters (see --allow/--deny)
 	HashCache   bool     // cache file digests in memory
 	HashMaxMB   int64    // largest file (MiB) the hash button will read; 0 = unlimited
+	ZipDeflate  bool     // compress folder zips (default: store, which is fastest)
+	ZipMaxMB    int64    // largest total size (MiB) of one folder zip; 0 = unlimited
+	ZipMaxFiles int      // most entries in one folder zip; 0 = unlimited
 
 	// Access control (Phase B).
 	AuthUser, AuthPass string         // HTTP Basic, both empty when off
@@ -153,6 +156,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("--tls-port and --port are both %d", c.Port)
 		}
 	}
+	if c.ZipMaxMB < 0 || c.ZipMaxFiles < 0 {
+		return errors.New("--zip-max-mb and --zip-max-files must be 0 or more")
+	}
 	if c.HashMaxMB < 0 {
 		return errors.New("--hash-max-mb must be 0 or more")
 	}
@@ -189,9 +195,12 @@ func (c *Config) validateAccess() error {
 	if c.Timeout < 0 {
 		return errors.New("--timeout must be positive")
 	}
+	if c.LinkHost != "" && !validLinkHost(c.LinkHost) {
+		return fmt.Errorf("invalid --link-host %q (host or host:port, no scheme)", c.LinkHost)
+	}
 	if len(c.Shares) == 0 {
-		if c.ShareOnce || c.ShareMax != 0 || c.ShareTTL != DefaultShareTTL || c.LinkHost != "" || c.ExitAfterOnce {
-			return errors.New("--ttl, --once, --max-downloads, --link-host and --exit-after-once need --share")
+		if c.ShareOnce || c.ShareMax != 0 || c.ShareTTL != DefaultShareTTL || c.ExitAfterOnce {
+			return errors.New("--ttl, --once, --max-downloads and --exit-after-once need --share")
 		}
 		return nil
 	}
@@ -209,9 +218,6 @@ func (c *Config) validateAccess() error {
 	}
 	if c.ExitAfterOnce && !c.ShareOnce && c.ShareMax == 0 {
 		return errors.New("--exit-after-once needs --once or --max-downloads (unlimited links never run out)")
-	}
-	if c.LinkHost != "" && !validLinkHost(c.LinkHost) {
-		return fmt.Errorf("invalid --link-host %q (host or host:port, no scheme)", c.LinkHost)
 	}
 	return nil
 }

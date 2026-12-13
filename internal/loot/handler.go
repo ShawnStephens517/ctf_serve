@@ -7,25 +7,33 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"io/fs"
 	"log"
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/shawnstephens517/ctf_serve/internal/access"
+	"github.com/shawnstephens517/ctf_serve/internal/listing"
 )
 
 const (
 	maxParts       = 100
 	maxNameLen     = 200
 	idleReadWindow = 30 * time.Second
+	ledgerMax      = 200
+	// DropPath is the URL path every drop-box link is bound to.
+	DropPath = "/drop"
 )
 
 // GenerateToken returns a random 128-bit hex token.
@@ -41,7 +49,20 @@ func GenerateToken() (string, error) {
 type Options struct {
 	Config       Config
 	ServerHeader string
-	AccessLog    io.Writer // nil disables logging
+	Theme        string        // page theme: dark (default), light or auto
+	AccessLog    io.Writer     // nil disables logging
+	Links        *access.Links // signed-link signer for drop boxes; nil disables them
+	ManifestPath string        // optional sha256sum-style manifest of received files
+	ServeDir     string        // the download directory; the manifest may not live in it
+}
+
+// Received is one stored upload.
+type Received struct {
+	Name   string    `json:"name"`
+	Size   int64     `json:"size"`
+	SHA256 string    `json:"sha256"`
+	Time   time.Time `json:"-"`
+	Via    string    `json:"-"` // "token" or "drop"
 }
 
 // Handler serves the upload endpoints. Close releases the upload directory.
@@ -50,7 +71,14 @@ type Handler struct {
 	cfg       Config
 	tokenHash [sha256.Size]byte
 	header    string
+	theme     string
 	logger    *log.Logger
+	links     *access.Links
+	assets    map[string]asset
+
+	mu       sync.Mutex // guards ledger and manifest
+	ledger   []Received
+	manifest *os.File
 }
 
 // New opens the upload directory and returns a Handler.
@@ -59,16 +87,37 @@ func New(o Options) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open upload dir: %w", err)
 	}
-	h := &Handler{root: root, cfg: o.Config, header: o.ServerHeader}
+	h := &Handler{root: root, cfg: o.Config, header: o.ServerHeader, links: o.Links, theme: pageTheme(o.Theme), assets: loadAssets()}
 	h.tokenHash = sha256.Sum256([]byte(o.Config.Token))
 	if o.AccessLog != nil {
 		h.logger = log.New(o.AccessLog, "", 0)
 	}
+	if o.ManifestPath != "" {
+		if h.manifest, err = openManifest(o.ManifestPath, o.Config.Dir, o.ServeDir); err != nil {
+			_ = root.Close()
+			return nil, err
+		}
+	}
 	return h, nil
 }
 
-// Close releases the upload directory handle.
-func (h *Handler) Close() error { return h.root.Close() }
+// Close releases the upload directory handle and the manifest.
+func (h *Handler) Close() error {
+	if h.manifest != nil {
+		_ = h.manifest.Close()
+	}
+	return h.root.Close()
+}
+
+// MintDrop signs a drop-box link. The returned path is the URL path; the
+// token goes in the "sig" query parameter.
+func (h *Handler) MintDrop(ttl time.Duration, uses int) (urlPath, token string, err error) {
+	if h.links == nil {
+		return "", "", errors.New("drop links need a signer")
+	}
+	tok, _, err := h.links.Mint(access.ScopeUpload, DropPath, ttl, uses)
+	return DropPath, tok, err
+}
 
 type statusWriter struct {
 	http.ResponseWriter
@@ -92,6 +141,13 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 }
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// uploadCtx describes who is uploading and how names are treated.
+type uploadCtx struct {
+	prefix    string // prepended to every stored name
+	overwrite bool
+	via       string
+}
+
 // ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w := &statusWriter{ResponseWriter: rw}
@@ -99,7 +155,8 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Cache-Control", "no-store")
 	hd.Set("Referrer-Policy", "no-referrer")
-	hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	hd.Set("Content-Security-Policy", pageCSP)
+	hd.Set("X-Frame-Options", "DENY")
 	if h.header != "" {
 		hd.Set("Server", h.header)
 	}
@@ -115,18 +172,28 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// Page assets hold nothing secret and must load before any login.
+	if a, ok := h.assetFor(r); ok {
+		h.serveAsset(w, r, a)
+		return
+	}
+	if r.URL.Query().Get(access.SigParam) != "" && (r.URL.Path == DropPath || strings.HasPrefix(r.URL.Path, DropPath+"/")) {
+		h.drop(w, r)
+		return
+	}
 	if !h.authorized(r) {
 		hd.Set("WWW-Authenticate", `Bearer realm="loot"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	uc := uploadCtx{overwrite: h.cfg.Overwrite, via: "token"}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		h.form(w, r)
 	case http.MethodPost:
-		h.post(w, r)
+		h.post(w, r, uc)
 	case http.MethodPut:
-		h.put(w, r)
+		h.put(w, r, strings.TrimPrefix(r.URL.Path, "/"), uc)
 	case http.MethodDelete:
 		h.del(w, r)
 	default:
@@ -147,46 +214,72 @@ func (h *Handler) authorized(r *http.Request) bool {
 	return subtle.ConstantTimeCompare(got[:], h.tokenHash[:]) == 1
 }
 
-var formTmpl = template.Must(template.New("form").Parse(`<!doctype html>
-<html><head><meta charset="utf-8"><title>upload</title>
-<style>body{font-family:sans-serif;max-width:32em;margin:3em auto}</style></head>
-<body><h1>Upload</h1>
-<form method="post" action="{{.Action}}" enctype="multipart/form-data">
-<p><input type="file" name="file" multiple required></p>
-<p><button type="submit">Upload</button></p></form>
-<p>Max request size: {{.Max}} bytes</p></body></html>`))
+// drop handles requests that carry a signed drop-box link. The link allows
+// exactly: viewing the upload page, one POST per use, or a PUT of one named
+// file. It never lists, deletes or overwrites anything.
+func (h *Handler) drop(w *statusWriter, r *http.Request) {
+	tok := r.URL.Query().Get(access.SigParam)
+	if h.links == nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var (
+		c   access.Claims
+		err error
+	)
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		c, err = h.links.Peek(tok, access.ScopeUpload, DropPath)
+	case http.MethodPost, http.MethodPut:
+		c, err = h.links.Redeem(tok, access.ScopeUpload, DropPath)
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST, PUT")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err != nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	uc := uploadCtx{prefix: "drop-" + c.ID[:6] + "-", via: "drop"}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		if r.URL.Path != DropPath {
+			http.NotFound(w, r)
+			return
+		}
+		h.page(w, r, pageData{Action: DropPath + "?" + access.SigParam + "=" + url.QueryEscape(tok), Drop: true}, r.Method == http.MethodHead)
+	case http.MethodPost:
+		if r.URL.Path != DropPath {
+			http.NotFound(w, r)
+			return
+		}
+		h.post(w, r, uc)
+	default:
+		name, ok := strings.CutPrefix(r.URL.Path, DropPath+"/")
+		if !ok {
+			http.Error(w, "invalid file name", http.StatusBadRequest)
+			return
+		}
+		h.put(w, r, name, uc)
+	}
+}
 
 func (h *Handler) form(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	action := "/"
 	if !h.cfg.NoAuth {
-		// html/template escapes this in its URL context.
-		action = "/?token=" + urlQueryEscape(r.URL.Query().Get("token"))
-		if r.URL.Query().Get("token") == "" { // Bearer header used; browsers cannot, so none to carry
-			action = "/"
+		if t := r.URL.Query().Get("token"); t != "" { // the Bearer header cannot be sent by a browser form
+			action = "/?token=" + url.QueryEscape(t)
 		}
 	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	_ = formTmpl.Execute(w, map[string]any{"Action": action, "Max": h.cfg.MaxSize})
-}
-
-func urlQueryEscape(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '~' {
-			b.WriteByte(c)
-		} else {
-			fmt.Fprintf(&b, "%%%02X", c)
-		}
-	}
-	return b.String()
+	h.mu.Lock()
+	recent := append([]Received(nil), h.ledger...)
+	h.mu.Unlock()
+	h.page(w, r, pageData{Action: action, Recent: recent}, r.Method == http.MethodHead)
 }
 
 // limit applies the size cap and an idle read deadline to the request body.
@@ -213,8 +306,8 @@ func (i *idleReader) Read(p []byte) (int, error) {
 }
 func (i *idleReader) Close() error { return i.r.Close() }
 
-func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
-	name, ok := SafeName(strings.TrimPrefix(r.URL.Path, "/"))
+func (h *Handler) put(w http.ResponseWriter, r *http.Request, raw string, uc uploadCtx) {
+	name, ok := SafeName(raw)
 	if !ok {
 		http.Error(w, "invalid file name", http.StatusBadRequest)
 		return
@@ -222,17 +315,15 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
 	if !h.limit(w, r) {
 		return
 	}
-	saved, n, err := h.store(name, r.Body)
+	rec, err := h.store(name, r.Body, uc)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusCreated)
-	fmt.Fprintf(w, "saved %s (%d bytes)\n", saved, n)
+	h.reply(w, r, []Received{rec})
 }
 
-func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) post(w http.ResponseWriter, r *http.Request, uc uploadCtx) {
 	if !h.limit(w, r) {
 		return
 	}
@@ -241,7 +332,7 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected multipart/form-data", http.StatusBadRequest)
 		return
 	}
-	var out strings.Builder
+	var got []Received
 	count := 0
 	for {
 		part, err := mr.NextPart()
@@ -256,38 +347,60 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "too many parts", http.StatusBadRequest)
 			return
 		}
-		if err := h.savePart(part, &out); err != nil {
+		rec, ok, err := h.savePart(part, uc)
+		if err != nil {
 			h.fail(w, err)
 			return
 		}
+		if ok {
+			got = append(got, rec)
+		}
 	}
-	if out.Len() == 0 {
+	if len(got) == 0 {
 		http.Error(w, "no file in request", http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusCreated)
-	_, _ = io.WriteString(w, out.String())
+	h.reply(w, r, got)
 }
 
-func (h *Handler) savePart(p *multipart.Part, out *strings.Builder) error {
+func (h *Handler) savePart(p *multipart.Part, uc uploadCtx) (Received, bool, error) {
 	defer p.Close()
 	if p.FileName() == "" {
-		return nil // ordinary form field; ignore without reading
+		return Received{}, false, nil // ordinary form field; ignore without reading
 	}
 	name, ok := SafeName(p.FileName())
 	if !ok {
-		return errBadName
+		return Received{}, false, errBadName
 	}
-	saved, n, err := h.store(name, p)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "saved %s (%d bytes)\n", saved, n)
-	return nil
+	rec, err := h.store(name, p, uc)
+	return rec, err == nil, err
 }
 
 var errBadName = errors.New("invalid file name")
+
+// reply answers an upload: JSON for scripts that ask for it, an HTML result
+// page for browsers (the no-JavaScript path), plain text for curl.
+func (h *Handler) reply(w http.ResponseWriter, r *http.Request, recs []Received) {
+	accept := r.Header.Get("Accept")
+	switch {
+	case strings.Contains(accept, "application/json"):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(struct {
+			Files []Received `json:"files"`
+		}{recs})
+	case strings.Contains(accept, "text/html"):
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusCreated)
+		_ = resultTmpl.Execute(w, resultData{Theme: h.theme, AssetBase: listing.AssetBase, Ver: assetVer(), Files: recs})
+	default:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusCreated)
+		for _, f := range recs {
+			fmt.Fprintf(w, "saved %s (%d bytes) sha256=%s\n", f.Name, f.Size, f.SHA256)
+		}
+	}
+}
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var mbe *http.MaxBytesError
@@ -305,42 +418,50 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// store streams src to a temp file in the upload dir, then moves it into
-// place. Without --overwrite an existing name gets a unique suffix.
-func (h *Handler) store(name string, src io.Reader) (string, int64, error) {
+// store streams src to a temp file in the upload dir while hashing it, then
+// moves it into place. Without overwrite an existing name gets a unique suffix.
+func (h *Handler) store(name string, src io.Reader, uc uploadCtx) (Received, error) {
+	name = uc.prefix + name
+	if len(name) > maxNameLen+32 {
+		name = name[:maxNameLen+32]
+	}
 	tmp := ".part-" + randHex(8)
 	f, err := h.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return "", 0, err
+		return Received{}, err
 	}
-	n, err := io.Copy(f, src)
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, sum), src)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		_ = h.root.Remove(tmp)
-		return "", 0, err
+		return Received{}, err
 	}
 	final := name
-	if h.cfg.Overwrite {
+	if uc.overwrite {
 		if err := h.root.Rename(tmp, final); err != nil {
 			_ = h.root.Remove(tmp)
-			return "", 0, err
+			return Received{}, err
 		}
-		return final, n, nil
+	} else {
+		for attempt := 0; ; attempt++ {
+			err := h.root.Link(tmp, final) // atomic, fails if final exists
+			if err == nil {
+				_ = h.root.Remove(tmp)
+				break
+			}
+			if !errors.Is(err, fs.ErrExist) || attempt > 20 {
+				_ = h.root.Remove(tmp)
+				return Received{}, err
+			}
+			final = suffixed(name, randHex(4))
+		}
 	}
-	for attempt := 0; ; attempt++ {
-		err := h.root.Link(tmp, final) // atomic, fails if final exists
-		if err == nil {
-			_ = h.root.Remove(tmp)
-			return final, n, nil
-		}
-		if !errors.Is(err, fs.ErrExist) || attempt > 20 {
-			_ = h.root.Remove(tmp)
-			return "", 0, err
-		}
-		final = suffixed(name, randHex(4))
-	}
+	rec := Received{Name: final, Size: n, SHA256: hex.EncodeToString(sum.Sum(nil)), Time: time.Now().UTC(), Via: uc.via}
+	h.record(rec)
+	return rec, nil
 }
 
 func randHex(n int) string {

@@ -143,6 +143,8 @@ type Params struct {
 	Signature string
 	Host      string
 	Port      string
+	// Zip adds a "download as zip" link (modern themes only).
+	Zip bool
 }
 
 // ParseSort reads the sort order from a query. It accepts ?sort=name|size|date
@@ -247,6 +249,7 @@ type modernPageData struct {
 	Heads                       []head
 	Parent                      bool
 	Rows                        []modernRow
+	Zip                         bool
 }
 
 func sortHref(key, curKey, curOrder string) (href, aria, arrow string) {
@@ -263,7 +266,7 @@ func sortHref(key, curKey, curOrder string) (href, aria, arrow string) {
 }
 
 func modernPage(p Params, es []Entry, parent bool) modernPageData {
-	d := modernPageData{Theme: p.Theme, Path: p.Path, AssetBase: AssetBase, Ver: assetVer, Sprite: sprite, Parent: parent}
+	d := modernPageData{Theme: p.Theme, Path: p.Path, AssetBase: AssetBase, Ver: assetVer, Sprite: sprite, Parent: parent, Zip: p.Zip}
 	if d.Theme == "" {
 		d.Theme = ThemeDark
 	}

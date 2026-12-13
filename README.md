@@ -62,6 +62,9 @@ Then `chmod +x ctf_serve_*` on Linux/macOS.
 | `--deny GLOB` | none | Never serve matching names or paths, e.g. `--deny '*.key'`. Wins over `--allow` |
 | `--hash-cache` | off | Remember file hashes in memory until the file changes |
 | `--hash-max-mb` | `1024` | Biggest file the hash button will read (`0` = no limit) |
+| `--zip-deflate` | off | Compress folder zips. Default is store (no compression, fastest) |
+| `--zip-max-mb` | `4096` | Biggest total size of one folder zip (`0` = no limit) |
+| `--zip-max-files` | `10000` | Most entries in one folder zip (`0` = no limit) |
 | `--auth user:pass` | off | Require a login (HTTP Basic). Password 8+ chars |
 | `--auth-token T` | off | Require this token (16+ chars) instead of, or as well as, `--auth` |
 | `--auto-token` | off | Make a random token and print a ready-to-paste URL |
@@ -122,6 +125,8 @@ The default page is dark, clean, and works on a phone. It also works with JavaSc
 - **Copy** button on each file. Pick `curl`, `wget`, `PowerShell`, or `certutil` at the top and it copies a ready download command that uses the address your browser used.
 - **Hash** link on each file. It shows the SHA-256 (or SHA-512, SHA-1, MD5) without downloading. Without JavaScript the link opens the same answer as plain text. Try it from a shell too: `curl 'http://HOST:8080/file.bin?hash=sha256'` prints `HASH  file.bin`, like `sha256sum`.
 
+- **Download as .zip** link above the table. From a shell: `curl -OJ 'http://HOST:8080/some/folder/?zip'`. The zip is streamed (no temp file), hidden and denied files are left out, symlinks that leave the folder are skipped, and only regular files are included. If the folder is over `--zip-max-mb` or `--zip-max-files` the server answers `413` instead of starting. Treat any archive you receive as untrusted, as always.
+
 `--theme nginx` and `--theme apache` copy the real autoindex pages of those servers. If you set `--server-header nginx` or `apache`, the matching page is picked for you, unless you pass `--theme`.
 
 Interrupted downloads resume: `curl -C - -O URL` and `wget -c URL` both work (range requests, `If-Range`, `ETag`).
@@ -157,7 +162,32 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" http://HOST:8445/secrets.zip
 Invoke-RestMethod -Method Put -InFile .\secrets.zip -Headers @{Authorization="Bearer $TOKEN"} http://HOST:8445/secrets.zip
 ```
 
-Or open `http://HOST:8445/?token=TOKEN` in a browser for an upload page.
+Or open `http://HOST:8445/?token=TOKEN` in a browser. The upload page matches the dark theme, takes drag and drop, shows a progress bar, and lists what was received with SHA-256 hashes. It also works with JavaScript off. For scripts, `curl -H 'Accept: application/json' ...` returns `{"files":[{"name","size","sha256"}]}`, and plain `curl` prints `saved NAME (N bytes) sha256=...`.
+
+### Drop-box links
+
+Let someone send you a file without giving them the main token:
+
+```bash
+./ctf_serve_linux_amd64_loot --upload --drop-links 1 --drop-ttl 10m --drop-uses 1
+# Drop box (valid 10m0s, 1 upload(s)):
+#   http://HOST:8445/drop?sig=...
+```
+
+The link opens an upload page (or accepts `curl -F file=@x URL` / `curl -T x 'http://HOST:8445/drop/NAME?sig=...'`). It is signed with the same in-memory key as `--share` links, so it dies when the server stops, and it only allows **uploads**: no listing, no delete, no overwrite, nothing else on the server. Files are saved as `drop-<id>-NAME`. Viewing the page does not use up the link; each upload request does, even if it fails (for example too big). `--drop-uses 0` means "until it expires". Use `--link-host` if the printed host is not the one the other person can reach.
+
+### Logging and manifest
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--log-file PATH` | off | JSON-lines request log for both ports, file mode `0600`. Logs time, port, client IP, method, path, status, bytes, duration and User-Agent. It never logs query strings, tokens, cookies or `Authorization`. Must be outside `--dir` and `--upload-dir` |
+| `--log-max-size` | `10MB` | At this size the log moves to `PATH.1` and a new file starts |
+| `--manifest PATH` | off | Append `SHA256  name` for every received file, in `sha256sum -c` format. Must be outside `--dir` and `--upload-dir` |
+| `--drop-links N` | `0` | Print N signed drop-box links at start |
+| `--drop-ttl` | `15m` | How long drop-box links last (max `168h`) |
+| `--drop-uses` | `1` | Uploads each drop-box link allows (`0` = until expiry) |
+
+Behind `--trust-proxy` the log still shows the connecting address, not the forwarded one.
 
 | Flag | Default | What it does |
 |---|---|---|
@@ -169,7 +199,7 @@ Or open `http://HOST:8445/?token=TOKEN` in a browser for an upload page.
 | `--no-auth` | off | No password (prints a warning) |
 | `--overwrite` | off | Replace files. Otherwise a unique name is used |
 
-Safety built in: file names are cleaned, files are saved with owner-only permissions, uploads stream to disk, and tokens are never logged.
+Safety built in: file names are cleaned, files are saved with owner-only permissions, uploads stream to disk, and tokens are never logged. The upload page uses a strict Content-Security-Policy (no inline script or style).
 
 ## Post-quantum HTTPS
 

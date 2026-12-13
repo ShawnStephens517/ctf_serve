@@ -24,6 +24,7 @@ sizecheck:
 	GOOS=linux GOARCH=amd64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_linux_amd64 $(PKG)
 	GOOS=linux GOARCH=amd64 go build -tags loot $(GOFLAGS_BUILD) -o bin/ctf_serve_loot_linux_amd64 $(PKG)
 	scripts/sizecheck.sh 15000000 bin/ctf_serve_linux_amd64 bin/ctf_serve_loot_linux_amd64
+	scripts/noloot.sh bin/ctf_serve_linux_amd64
 
 all: linux macos windows
 

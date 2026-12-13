@@ -79,5 +79,7 @@ jobs:
               done
             done
           done
+      - name: Default builds contain no upload/loot code
+        run: scripts/noloot.sh /tmp/bins/*_std
       - name: Binary size cap (15 MB)
         run: scripts/sizecheck.sh 15000000 /tmp/bins/*

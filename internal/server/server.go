@@ -32,6 +32,14 @@ type Options struct {
 	HashCache    bool     // cache digests in memory
 	HashMaxBytes int64    // largest file ?hash= will read; 0 = unlimited
 
+	ZipDeflate  bool  // compress ?zip archives (default: store)
+	ZipMaxMB    int64 // largest summed file size of one ?zip in MiB; 0 = unlimited
+	ZipMaxFiles int   // most entries in one ?zip; 0 = unlimited
+
+	// Wrap, if set, wraps the complete handler (outermost, so it sees
+	// requests the access gate refuses). Used by the loot build's request log.
+	Wrap func(http.Handler) http.Handler
+
 	// Access configures login, IP filter, lockout and proxy trust. Links is
 	// created if nil.
 	Access access.GateConfig
@@ -73,6 +81,7 @@ func New(opts Options) (*Server, error) {
 		sig:       opts.ServerHeader,
 		noListing: opts.NoListing,
 		hasher:    newHasher(opts.HashMaxBytes, opts.HashCache),
+		zip:       newZipper(opts.ZipDeflate, opts.ZipMaxMB, opts.ZipMaxFiles),
 	}
 	s.mux.Handle("/", s.fileHandler)
 	return s, nil
@@ -92,6 +101,9 @@ func (s *Server) Handler() http.Handler {
 	h = headers(s.opts.ServerHeader, h)
 	if s.opts.AccessLog != nil {
 		h = accessLog(log.New(s.opts.AccessLog, "", 0), h)
+	}
+	if s.opts.Wrap != nil {
+		h = s.opts.Wrap(h)
 	}
 	return h
 }
