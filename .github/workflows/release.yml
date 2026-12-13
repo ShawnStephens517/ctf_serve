@@ -27,21 +27,21 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: 1.23.x
+          go-version: 1.26.x
 
       - name: Build Binary
         run: |
           if [ "${{ matrix.os }}" == "linux" ]; then
-            GOOS=linux GOARCH=${{ matrix.arch }} go build -o ctf_serve_linux_${{ matrix.arch }}
+            GOOS=linux GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_linux_${{ matrix.arch }} ./cmd/ctf_serve
           elif [ "${{ matrix.os }}" == "windows" ]; then
-            GOOS=windows GOARCH=${{ matrix.arch }} go build -o ctf_serve_windows_${{ matrix.arch }}.exe
+            GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_windows_${{ matrix.arch }}.exe ./cmd/ctf_serve
           elif [ "${{ matrix.os }}" == "macos" ]; then
             if [ "${{ matrix.arch }}" == "universal" ]; then
               # Build both architectures separately and combine them with lipo
-              GOOS=darwin GOARCH=amd64 go build -o ctf_serve_macos_amd64
-              GOOS=darwin GOARCH=arm64 go build -o ctf_serve_macos_arm64
+              GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_macos_amd64 ./cmd/ctf_serve
+              GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_macos_arm64 ./cmd/ctf_serve
             else
-              GOOS=darwin GOARCH=${{ matrix.arch }} go build -o ctf_serve_macos_${{ matrix.arch }}
+              GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_macos_${{ matrix.arch }} ./cmd/ctf_serve
             fi
           fi
 

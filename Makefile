@@ -1,17 +1,24 @@
 # Makefile for building ctf_serve for multiple platforms
 
-.PHONY: all linux macos macos_universal windows clean
+GOFLAGS_BUILD = -trimpath -ldflags "-s -w"
+export CGO_ENABLED = 0
+PKG = ./cmd/ctf_serve
+
+.PHONY: test all linux macos macos_universal windows clean
+
+test:
+	go vet ./... && go test -race ./...
 
 all: linux macos macos_universal windows
 
 linux:
 	@echo "Building Linux binary..."
-	GOOS=linux GOARCH=amd64 go build -o bin/ctf_serve_linux_amd64
+	GOOS=linux GOARCH=amd64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_linux_amd64 $(PKG)
 
 macos:
 	@echo "Building macOS binaries (Intel and ARM)..."
-	GOOS=darwin GOARCH=amd64 go build -o bin/ctf_serve_macos_amd64
-	GOOS=darwin GOARCH=arm64 go build -o bin/ctf_serve_macos_arm64
+	GOOS=darwin GOARCH=amd64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_macos_amd64 $(PKG)
+	GOOS=darwin GOARCH=arm64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_macos_arm64 $(PKG)
 
 macos_universal: macos
 	@echo "Creating macOS universal binary..."
@@ -19,7 +26,7 @@ macos_universal: macos
 
 windows:
 	@echo "Building Windows binary..."
-	GOOS=windows GOARCH=amd64 go build -o bin/ctf_serve_windows_amd64.exe
+	GOOS=windows GOARCH=amd64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_windows_amd64.exe $(PKG)
 
 clean:
 	@echo "Cleaning up..."
