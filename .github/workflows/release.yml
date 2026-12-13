@@ -46,7 +46,7 @@ jobs:
           scripts/noloot.sh "${std[@]}"
       - id: hash
         run: echo "sums=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/*
@@ -133,7 +133,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
             --notes "Verify before use: see docs/RELEASING.md. SHA256SUMS is signed (SHA256SUMS.sigstore.json); every binary has SLSA provenance."
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'
         with:
           name: dist-signed-dryrun
