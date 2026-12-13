@@ -25,7 +25,7 @@ func init() {
 
 // startLoot validates the upload flags and, when --upload is set, starts the
 // upload listener. The returned channel yields its final error.
-func startLoot(ctx context.Context, cancel context.CancelFunc, cfg *config.Config, so server.Options, out io.Writer) (<-chan error, error) {
+func startLoot(ctx context.Context, cancel context.CancelFunc, cfg *config.Config, so server.Options, out io.Writer, wrap server.ListenerWrapper) (<-chan error, error) {
 	lc, err := lootFlags.Resolve(cfg.Directory, cfg.Port, cfg.Quiet)
 	if err != nil || lc == nil {
 		return nil, err
@@ -40,17 +40,25 @@ func startLoot(ctx context.Context, cancel context.CancelFunc, cfg *config.Confi
 		if cfg.Quiet {
 			return
 		}
-		fmt.Fprintf(out, "Upload (loot) listener on http://%s -> %s (max %d bytes)\n", a, lc.Dir, lc.MaxSize)
+		scheme := "http"
+		if wrap != nil {
+			scheme = "https"
+		}
+		fmt.Fprintf(out, "Upload (loot) listener on %s://%s -> %s (max %d bytes)\n", scheme, a, lc.Dir, lc.MaxSize)
+		insecure := ""
+		if wrap != nil {
+			insecure = "-k " // self-signed certs; pin the fingerprint printed above where possible
+		}
 		switch {
 		case lc.NoAuth:
 			fmt.Fprintln(out, "WARNING: upload authentication is DISABLED (--no-auth)")
 		case lc.Generated:
-			fmt.Fprintf(out, "Upload token: %s\n  curl -T file -H 'Authorization: Bearer %s' http://%s/\n", lc.Token, lc.Token, a)
+			fmt.Fprintf(out, "Upload token: %s\n  curl %s-T file -H 'Authorization: Bearer %s' %s://%s/\n", lc.Token, insecure, lc.Token, scheme, a)
 		}
 	}
 	go func() {
 		defer h.Close()
-		err := server.Serve(ctx, addr, h, nil, onListen)
+		err := server.Serve(ctx, addr, h, wrap, onListen)
 		if err != nil {
 			cancel()
 		}

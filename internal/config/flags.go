@@ -56,6 +56,12 @@ func Parse(args []string, getenv func(string) string, errOut io.Writer) (*Config
 	fs.BoolVar(&c.NoBanner, "no-banner", false, "do not print the ASCII banner")
 	fs.BoolVarP(&c.Interactive, "interactive", "I", false, "prompt for directory, interface and port")
 	fs.StringVar(&header, "server-header", "", "spoof the Server header: nginx, apache, traefik, iis, or any custom string (default: none)")
+	fs.BoolVar(&c.TLS, "tls", false, "serve HTTPS: TLS 1.3 only with post-quantum hybrid key exchange (ML-KEM)")
+	fs.IntVar(&c.TLSPort, "tls-port", DefaultTLSPort, "TCP port for HTTPS")
+	fs.StringVar(&c.CertFile, "cert", "", "PEM certificate for --tls (default: self-signed ECDSA P-384, in memory)")
+	fs.StringVar(&c.KeyFile, "key", "", "PEM private key for --cert")
+	fs.BoolVar(&c.TLSStrict, "tls-strict", false, "CNSA 2.0 style: accept only the SecP384r1MLKEM1024 hybrid group (no X25519; browsers may fail)")
+	fs.BoolVar(&c.NoHTTP, "no-http", false, "with --tls: do not start the plain HTTP listener")
 	fs.BoolVar(&version, "version", false, "print version and exit")
 	if ExtraFlags != nil {
 		ExtraFlags(fs, getenv)
