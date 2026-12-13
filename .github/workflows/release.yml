@@ -39,7 +39,11 @@ jobs:
       - name: Size cap and no-loot checks
         run: |
           scripts/sizecheck.sh 15000000 dist/ctf_serve_*
-          scripts/noloot.sh $(ls dist/ctf_serve_* | grep -v _loot)
+          std=()
+          for f in dist/ctf_serve_*; do
+            case "$f" in *_loot*) ;; *) std+=("$f") ;; esac
+          done
+          scripts/noloot.sh "${std[@]}"
       - id: hash
         run: echo "sums=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
