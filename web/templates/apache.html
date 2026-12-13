@@ -1,0 +1,16 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<html>
+ <head>
+  <title>Index of {{ .Path }}</title>
+ </head>
+ <body>
+<h1>Index of {{ .Path }}</h1>
+  <table>
+   <tr><th valign="top"></th><th><a href="{{ .NameHref }}">Name</a></th><th><a href="{{ .DateHref }}">Last modified</a></th><th><a href="{{ .SizeHref }}">Size</a></th><th><a href="?C=D;O=A">Description</a></th></tr>
+   <tr><th colspan="5"><hr></th></tr>
+{{ if .Parent }}<tr><td valign="top"></td><td><a href="{{ .ParentHref }}">Parent Directory</a></td><td>&nbsp;</td><td align="right">  - </td><td>&nbsp;</td></tr>
+{{ end }}{{ range .Rows }}<tr><td valign="top"></td><td><a href="{{ .Href }}">{{ .Display }}</a></td><td align="right">{{ .Date }}</td><td align="right">{{ .Size }}</td><td>&nbsp;</td></tr>
+{{ end }}   <tr><th colspan="5"><hr></th></tr>
+</table>
+<address>{{ .Signature }} Server at {{ .Host }} Port {{ .Port }}</address>
+</body></html>

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en" class="theme-{{ .Theme }}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Index of {{ .Path }}</title>
+<link rel="stylesheet" href="{{ .AssetBase }}app.css?v={{ .Ver }}">
+<script src="{{ .AssetBase }}app.js?v={{ .Ver }}" defer></script>
+</head>
+<body>
+{{ .Sprite }}
+<main class="wrap">
+<h1 class="crumbs"><span class="lead">Index of</span> {{ range .Crumbs }}<a href="{{ .Href }}">{{ .Name }}</a>{{ end }}</h1>
+<div class="toolbar">
+<input id="filter" class="js-only" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" spellcheck="false">
+<label class="js-only">Copy as <select id="fmt"><option value="curl">curl</option><option value="wget">wget</option><option value="powershell">PowerShell</option><option value="certutil">certutil</option></select></label>
+<label class="js-only">Hash <select id="algo"><option value="sha256">sha256</option><option value="sha1">sha1</option><option value="md5">md5</option><option value="sha512">sha512</option></select></label>
+<span class="count">{{ len .Rows }} items</span>
+</div>
+<table class="files">
+<thead><tr>
+{{ range .Heads }}<th class="{{ .Class }}" aria-sort="{{ .Aria }}"><a data-sort="{{ .Key }}" href="{{ .Href }}">{{ .Label }}{{ if .Arrow }} <span class="arrow">{{ .Arrow }}</span>{{ end }}</a></th>
+{{ end }}<th class="c-act"><span class="sr">Actions</span></th>
+</tr></thead>
+<tbody>
+{{ if .Parent }}<tr class="up" data-fixed="1"><td class="c-name"><svg class="ic"><use href="#i-up"></use></svg><a href="../">..</a></td><td class="c-size"></td><td class="c-date"></td><td class="c-act"></td></tr>
+{{ end }}{{ range .Rows }}<tr data-name="{{ .Name }}" data-dir="{{ .Dir }}" data-size="{{ .Bytes }}" data-mtime="{{ .Unix }}"><td class="c-name"><svg class="ic ic-{{ .Icon }}"><use href="#i-{{ .Icon }}"></use></svg><a class="name" href="{{ .Href }}">{{ .Name }}</a></td><td class="c-size">{{ .Size }}</td><td class="c-date"><time datetime="{{ .ISO }}">{{ .Date }}</time></td><td class="c-act">{{ if not .IsDir }}<a class="hash" href="{{ .HashHref }}" rel="nofollow">hash</a>{{ end }}</td></tr>
+{{ end }}</tbody>
+</table>
+{{ if not .Rows }}<p class="empty">This folder is empty.</p>{{ end }}
+</main>
+</body>
+</html>

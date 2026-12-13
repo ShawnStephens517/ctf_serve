@@ -23,6 +23,13 @@ type Options struct {
 	Dir          string    // directory to serve (opened as an os.Root)
 	ServerHeader string    // value for the Server header; empty = none
 	AccessLog    io.Writer // nil disables request logging
+
+	Theme        string   // listing theme; empty = dark
+	ShowHidden   bool     // list and serve dotfiles
+	NoListing    bool     // directories answer 404; known file paths still work
+	Allow, Deny  []string // glob filters, see policy
+	HashCache    bool     // cache digests in memory
+	HashMaxBytes int64    // largest file ?hash= will read; 0 = unlimited
 }
 
 // Server is the HTTP application: a mux plus the middleware chain.
@@ -40,8 +47,19 @@ func New(opts Options) (*Server, error) {
 		return nil, fmt.Errorf("open root: %w", err)
 	}
 	s := &Server{mux: http.NewServeMux(), root: root, opts: opts}
-	s.mux.Handle("GET "+listing.IconBase, http.StripPrefix(listing.IconBase, iconHandler()))
-	s.mux.Handle("/", &fileHandler{root: root})
+	theme := opts.Theme
+	if theme == "" {
+		theme = listing.ThemeDark
+	}
+	s.mux.Handle("GET "+listing.AssetBase, http.StripPrefix(listing.AssetBase, assetHandler()))
+	s.mux.Handle("/", &fileHandler{
+		root:      root,
+		pol:       policy{showHidden: opts.ShowHidden, allow: opts.Allow, deny: opts.Deny},
+		theme:     theme,
+		sig:       opts.ServerHeader,
+		noListing: opts.NoListing,
+		hasher:    newHasher(opts.HashMaxBytes, opts.HashCache),
+	})
 	return s, nil
 }
 

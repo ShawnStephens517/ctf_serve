@@ -46,7 +46,12 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 2
 	}
 
-	opts := server.Options{Dir: cfg.Directory, ServerHeader: cfg.ServerHeader}
+	opts := server.Options{
+		Dir: cfg.Directory, ServerHeader: cfg.ServerHeader,
+		Theme: cfg.Theme, ShowHidden: cfg.ShowHidden, NoListing: cfg.NoListing,
+		Allow: cfg.Allow, Deny: cfg.Deny,
+		HashCache: cfg.HashCache, HashMaxBytes: cfg.HashMaxMB << 20,
+	}
 	if !cfg.Quiet {
 		opts.AccessLog = out
 		if !cfg.NoBanner {

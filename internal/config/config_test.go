@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -84,5 +85,43 @@ func TestPrompt(t *testing.T) {
 	}
 	if Prompt(&c, strings.NewReader(""), &out, "/h") == nil {
 		t.Error("EOF should error")
+	}
+}
+
+func TestResolveTheme(t *testing.T) {
+	cases := []struct{ theme, header, want string }{
+		{"", "", "dark"}, {"", "nginx/1.24.0", "nginx"}, {"", "Apache/2.4.58 (Ubuntu)", "apache"},
+		{"", "traefik", "dark"}, {"light", "nginx/1.24.0", "light"}, {"APACHE", "", "apache"}, {"auto", "", "auto"},
+	}
+	for _, c := range cases {
+		got, err := ResolveTheme(c.theme, c.header)
+		if err != nil || got != c.want {
+			t.Errorf("ResolveTheme(%q,%q)=%q,%v want %q", c.theme, c.header, got, err, c.want)
+		}
+	}
+	if _, err := ResolveTheme("neon", ""); err == nil {
+		t.Error("unknown theme accepted")
+	}
+}
+
+func TestPhaseAFlags(t *testing.T) {
+	dir := t.TempDir()
+	cfg, _, err := Parse([]string{"-d", dir, "--server-header", "nginx", "--show-hidden", "--no-listing",
+		"--allow", "*.sh", "--allow", "*.py", "--deny", "*.key", "--hash-cache", "--hash-max-mb", "5"}, func(string) string { return "" }, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Theme != "nginx" || !cfg.ShowHidden || !cfg.NoListing || len(cfg.Allow) != 2 || len(cfg.Deny) != 1 || !cfg.HashCache || cfg.HashMaxMB != 5 {
+		t.Errorf("%+v", cfg)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Deny = []string{"[bad"}
+	if err := cfg.Validate(); err == nil {
+		t.Error("bad glob accepted")
+	}
+	if _, _, err := Parse([]string{"--theme", "neon"}, func(string) string { return "" }, io.Discard); err == nil {
+		t.Error("bad theme accepted")
 	}
 }
