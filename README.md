@@ -85,6 +85,9 @@ curl -T secrets.zip -H "Authorization: Bearer $TOKEN" http://HOST:8445/
 # Upload like a web form
 curl -F file=@secrets.zip "http://HOST:8445/?token=$TOKEN"
 
+# Upload with wget
+wget -qO- --method=PUT --body-file=secrets.zip --header="Authorization: Bearer $TOKEN" http://HOST:8445/secrets.zip
+
 # Delete a file
 curl -X DELETE -H "Authorization: Bearer $TOKEN" http://HOST:8445/secrets.zip
 
