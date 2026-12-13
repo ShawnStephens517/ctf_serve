@@ -21,3 +21,24 @@ jobs:
       - run: go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet ./...
       - run: go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -tags loot ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  build-matrix:
+    name: Cross-compile check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build every target (static, CGO off)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              for tags in "" loot; do
+                echo "build $os/$arch tags=[$tags]"
+                GOOS=$os GOARCH=$arch go build -trimpath -tags "$tags" -o /dev/null ./cmd/ctf_serve
+              done
+            done
+          done

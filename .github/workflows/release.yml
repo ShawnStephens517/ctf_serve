@@ -5,70 +5,71 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build Binaries
+    name: Build ${{ matrix.os }}/${{ matrix.arch }} (${{ matrix.variant }})
     runs-on: ubuntu-latest
-
     strategy:
+      fail-fast: true
       matrix:
-        os: [linux, windows, macos]
+        os: [linux, macos, windows]
         arch: [amd64, arm64]
-        #TODO build a Mac Universal binary vs Arm/Intel
-        #include:
-        # Adding specific combinations for the universal macOS binary
-        # - os: macos
-        #   arch: universal
-
+        variant: [standard, loot]
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
-      - name: Build Binary
+      - name: Build static binary
+        env:
+          CGO_ENABLED: "0"
+          VERSION: ${{ github.ref_name }}
         run: |
-          if [ "${{ matrix.os }}" == "linux" ]; then
-            GOOS=linux GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_linux_${{ matrix.arch }} ./cmd/ctf_serve
-          elif [ "${{ matrix.os }}" == "windows" ]; then
-            GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_windows_${{ matrix.arch }}.exe ./cmd/ctf_serve
-          elif [ "${{ matrix.os }}" == "macos" ]; then
-            if [ "${{ matrix.arch }}" == "universal" ]; then
-              # Build both architectures separately and combine them with lipo
-              GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_macos_amd64 ./cmd/ctf_serve
-              GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_macos_arm64 ./cmd/ctf_serve
-            else
-              GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve_macos_${{ matrix.arch }} ./cmd/ctf_serve
-            fi
+          set -euo pipefail
+          goos="${{ matrix.os }}"
+          [ "$goos" = "macos" ] && goos=darwin
+          name="ctf_serve_${{ matrix.os }}_${{ matrix.arch }}"
+          tags=""
+          if [ "${{ matrix.variant }}" = "loot" ]; then
+            name="${name}_loot"
+            tags="loot"
           fi
+          [ "$goos" = "windows" ] && name="${name}.exe"
+          mkdir -p dist
+          GOOS="$goos" GOARCH="${{ matrix.arch }}" go build -trimpath -tags "$tags" \
+            -ldflags "-s -w -X main.version=${VERSION}" -o "dist/${name}" ./cmd/ctf_serve
 
-      - name: Upload Artifacts
-        if: success()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ctf_serve_${{ matrix.os }}_${{ matrix.arch }}
-          path: |
-            ctf_serve_linux_*
-            ctf_serve_windows_*.exe
-            ctf_serve_macos_*
+          name: ctf_serve_${{ matrix.os }}_${{ matrix.arch }}_${{ matrix.variant }}
+          path: dist/*
+          if-no-files-found: error
 
   release:
     name: Create Release
     runs-on: ubuntu-latest
     needs: build
-
+    permissions:
+      contents: write
     steps:
-      - name: Download Artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: ./binaries
+          path: binaries
+          merge-multiple: true
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Generate SHA-256 checksums
+        working-directory: binaries
+        run: |
+          sha256sum ctf_serve_* | sort -k2 > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
         with:
-          files: ./binaries/*
+          files: binaries/*
+          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

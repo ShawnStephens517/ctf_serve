@@ -4,12 +4,12 @@ GOFLAGS_BUILD = -trimpath -ldflags "-s -w"
 export CGO_ENABLED = 0
 PKG = ./cmd/ctf_serve
 
-.PHONY: test all linux macos macos_universal windows clean
+.PHONY: test all linux macos windows loot clean help
 
 test:
 	go vet ./... && go test -race ./...
 
-all: linux macos macos_universal windows
+all: linux macos windows
 
 linux:
 	@echo "Building Linux binary..."
@@ -19,10 +19,6 @@ macos:
 	@echo "Building macOS binaries (Intel and ARM)..."
 	GOOS=darwin GOARCH=amd64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_macos_amd64 $(PKG)
 	GOOS=darwin GOARCH=arm64 go build $(GOFLAGS_BUILD) -o bin/ctf_serve_macos_arm64 $(PKG)
-
-macos_universal: macos
-	@echo "Creating macOS universal binary..."
-	lipo -create -output bin/ctf_serve_macos_universal bin/ctf_serve_macos_amd64 bin/ctf_serve_macos_arm64
 
 windows:
 	@echo "Building Windows binary..."
@@ -42,7 +38,7 @@ help:
 	@echo "Usage:"
 	@echo "  make linux            Build the Linux binary"
 	@echo "  make macos            Build the macOS binaries (Intel and ARM)"
-	@echo "  make macos_universal  Create a macOS universal binary"
+	@echo "  make loot             Build the upload (loot) binary for this machine"
 	@echo "  make windows          Build the Windows binary"
 	@echo "  make all              Build all binaries (Linux, macOS, Windows)"
 	@echo "  make clean            Clean up built binaries"

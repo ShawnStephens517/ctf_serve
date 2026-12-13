@@ -1,201 +1,156 @@
-# CTF Serve
+# ctf_serve
 
-ctf_serve is a lightweight command-line tool designed for educational and Capture The Flag (CTF) purposes. It allows you to quickly serve files from a specified directory over HTTP, making it ideal for sharing files in a local network or during CTF competitions. It is a simple replacement for python's `python -m http.server"` with a bit of html/css to be easy on the eyes. The tool can be run on Linux, MacOS, and Windows platforms.
+**A one-file web server for moving files fast.** Think `python -m http.server`, but it is a single static binary, looks nice, and can lock down who sees what. Built for CTFs, labs, and pentest work.
 
-## ⚠️ Disclaimer
+> ⚠️ **Use only on systems you own or have written permission to test.** You are responsible for what you do with this tool. The author takes no liability for misuse.
 
-This tool is intended for educational and Capture The Flag (CTF) purposes only. Unauthorized use on systems without explicit permission is prohibited. By using this tool, you acknowledge that you are responsible for any actions taken using ctf_serve. The author and contributors hold no liability for any misuse or damages that may arise.
+## Quick start
 
-## Features
+```bash
+# Share the current folder on port 8080
+./ctf_serve
 
-- Serve files from a specified directory over HTTP.
+# Share a specific folder, pretend to be nginx
+./ctf_serve -d /var/www -p 8000 --server-header nginx
 
-- Cross-platform compatibility: Linux, MacOS (Intel, ARM, Universal), and Windows.
-
-- Simple, secure file server for CTF competitions and educational purposes.
-
-## Downloading a Release
-
-You can download pre-built binaries for Linux, MacOS, and Windows from the Releases page on GitHub.
-
-### Available Binaries:
-
-```
-Linux (ctf_serve_linux_amd64)
-
-MacOS (Intel, ARM, Universal)
-
-ctf_serve_macos_amd64
-
-ctf_serve_macos_arm64
-
-ctf_serve_macos_universal
-
-Windows 64-bit (ctf_serve_windows_amd64.exe)
+# Pull a file from the box
+curl -O http://HOST:8080/linpeas.sh
+wget http://HOST:8080/linpeas.sh
+iwr http://HOST:8080/nc.exe -OutFile nc.exe     # PowerShell
 ```
 
-# Building the Application
+No install. No config files. Templates and icons are built in. Press Ctrl+C to stop.
 
-If you'd prefer to build the application yourself, you can use the provided Makefile to create binaries for your target platform.
+## Download
 
-**Prerequisites:**
+Grab a binary from the [Releases page](https://github.com/ShawnStephens517/ctf_serve/releases).
 
-- Go 1.26 or later
+| OS | CPU | Normal build | Upload build |
+|---|---|---|---|
+| Linux | Intel/AMD | `ctf_serve_linux_amd64` | `ctf_serve_linux_amd64_loot` |
+| Linux | ARM | `ctf_serve_linux_arm64` | `ctf_serve_linux_arm64_loot` |
+| macOS | Intel | `ctf_serve_macos_amd64` | `ctf_serve_macos_amd64_loot` |
+| macOS | Apple Silicon | `ctf_serve_macos_arm64` | `ctf_serve_macos_arm64_loot` |
+| Windows | Intel/AMD | `ctf_serve_windows_amd64.exe` | `ctf_serve_windows_amd64_loot.exe` |
+| Windows | ARM | `ctf_serve_windows_arm64.exe` | `ctf_serve_windows_arm64_loot.exe` |
 
-- make (for using the Makefile)
+Check your download against `SHA256SUMS` from the same release:
 
-## Build Commands
-
-To build the binaries, simply run the following commands based on your desired platform:
-
-### Build all binaries
-
-```
-make all
-```
-
-### Build Linux binary
-
-```
-make linux
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-### Build macOS binaries (Intel and ARM)
+Then `chmod +x ctf_serve_*` on Linux/macOS.
 
-```
-make macos
-```
+**Normal vs. upload build:** the normal build can only *serve* files. It has no upload code at all, so it cannot be tricked into accepting files. The `_loot` build adds uploads, and you still have to turn them on with `--upload`.
 
-### Create macOS universal binary
+## Flags
 
-```
-make macos_universal
-```
-
-### Build Windows binary
-
-```
-make windows
-```
-
-### Clean up built binaries
-
-```
-make clean
-```
-
-## Building Manually
-
-If you prefer to manually build the application without using make, you can use the following commands:
-
-### Linux (64-bit)
-
-```
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/ctf_serve_linux_amd64 ./cmd/ctf_serve
-```
-
-### MacOS (Intel)
-
-```
-GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -o bin/ctf_serve_macos_amd64 ./cmd/ctf_serve
-```
-
-### MacOS (ARM)
-
-```
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o bin/ctf_serve_macos_arm64 ./cmd/ctf_serve
-```
-
-### MacOS (Universal)
-
-```
-lipo -create -output bin/ctf_serve_macos_universal bin/ctf_serve_macos_amd64 bin/ctf_serve_macos_arm64
-```
-
-# Windows (64-bit)
-
-```
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o bin/ctf_serve_windows_amd64.exe ./cmd/ctf_serve
-```
-
-# Running the Application
-
-Once you have built the application or downloaded a release, you can run it as follows:
-
-`./ctf_serve_linux_amd64 -d /path/to/serve -p 8080`
-
-The binary is fully self-contained (templates and icons are embedded) and
-non-interactive by default. It stops cleanly on Ctrl+C or SIGTERM.
-
-```
--d, --dir DIR           Directory to serve (default ".")
--b, --bind IP           IP address to bind to (default 0.0.0.0)
--p, --port N            Port (default 8080, no root needed)
--q, --quiet             No banner and no logging
-    --no-banner         Hide the ASCII banner only
--I, --interactive       Prompt for directory, interface and port
-    --server-header V   Spoof the Server header: nginx, apache, traefik, iis, or any string
-    --version           Print version
-```
-
-Environment defaults: `CTF_SERVE_DIR`, `CTF_SERVE_BIND`, `CTF_SERVE_PORT` (flags win).
-
-Symlinks that point outside the served directory are not followed.
-
-**Example:**
-
-```
-./ctf_serve_linux_amd64 -d /var/www/html -p 8080 --server-header nginx
-```
-
-Help
-
-You can also display a help guide with detailed information on usage and flags:
-
-```
-./ctf_serve_linux_amd64 --help
-```
-
-# Upload ("loot") mode
-
-Uploads are **not in the normal binary**. Build with the `loot` tag (`make loot`, or
-`go build -tags loot ./cmd/ctf_serve`) **and** pass `--upload` at runtime. Both are required;
-the default build has no upload code and rejects `--upload` as an unknown flag.
-
-```
-ctf_serve --upload                      # listener on :8445, ./loot, random token printed
-ctf_serve --upload --token S3cretTok --max-size 500MB --upload-dir /tmp/loot
-```
-
-| Flag | Default | Meaning |
+| Flag | Default | What it does |
 |---|---|---|
-| `--upload` | off | enable the upload listener |
-| `--upload-port` | 8445 | separate port (non-root); must differ from `--port` |
-| `--upload-dir` | `./loot` | where files land; must not be inside/contain `--dir` |
-| `--max-size` | 100MB | per-request cap (413 beyond it) |
-| `--token` | random | `Authorization: Bearer` or `?token=`; also `CTF_SERVE_TOKEN` (env avoids `ps` exposure) |
-| `--no-auth` | off | disable auth (prints a warning) |
-| `--overwrite` | off | replace existing files; otherwise a unique suffix is added |
+| `-d, --dir` | `.` | Folder to serve |
+| `-b, --bind` | `0.0.0.0` | IP address to listen on |
+| `-p, --port` | `8080` | Port (no root needed) |
+| `-q, --quiet` | off | No banner, no logs |
+| `--no-banner` | off | Hide only the ASCII banner |
+| `-I, --interactive` | off | Ask for folder, IP, and port |
+| `--server-header` | none | Fake `Server:` header: `nginx`, `apache`, `traefik`, `iis`, or any text |
+| `--tls` | off | Turn on HTTPS (post-quantum, see below) |
+| `--tls-port` | `8443` | HTTPS port |
+| `--tls-strict` | off | Only the strongest key exchange |
+| `--no-http` | off | With `--tls`: HTTPS only |
+| `--cert`, `--key` | auto | Use your own certificate |
+| `--version` | | Print version |
 
+You can also set `CTF_SERVE_DIR`, `CTF_SERVE_BIND`, and `CTF_SERVE_PORT`. Flags win.
+
+**Safe by default:** links that point outside the shared folder are not followed, `../` tricks are blocked, and listing pages send security headers.
+
+## Upload mode ("loot")
+
+Download a `_loot` binary (or build with `-tags loot`), then add `--upload`:
+
+```bash
+./ctf_serve_linux_amd64_loot --upload
 ```
-curl -T file.bin -H "Authorization: Bearer $TOKEN" http://HOST:8445/       # PUT, keeps name
-curl -F file=@file.bin "http://HOST:8445/?token=$TOKEN"                     # POST form
-curl -X DELETE -H "Authorization: Bearer $TOKEN" http://HOST:8445/file.bin  # DELETE
+
+It prints a random token and listens on port **8445**, separate from the file server. Files land in `./loot`.
+
+```bash
+TOKEN=paste-the-token-here
+
+# Upload with curl (PUT keeps the file name)
+curl -T secrets.zip -H "Authorization: Bearer $TOKEN" http://HOST:8445/
+
+# Upload like a web form
+curl -F file=@secrets.zip "http://HOST:8445/?token=$TOKEN"
+
+# Upload with wget
+wget -qO- --method=PUT --body-file=secrets.zip --header="Authorization: Bearer $TOKEN" http://HOST:8445/secrets.zip
+
+# Delete a file
+curl -X DELETE -H "Authorization: Bearer $TOKEN" http://HOST:8445/secrets.zip
+
+# PowerShell
+Invoke-RestMethod -Method Put -InFile .\secrets.zip -Headers @{Authorization="Bearer $TOKEN"} http://HOST:8445/secrets.zip
 ```
-Browsers: open `http://HOST:8445/?token=TOKEN` for an upload form.
 
-Security notes: names are reduced to one safe path element; files are written with mode 0600 via a
-rooted handle (no symlink escape); bodies stream to disk; token compare is constant time; the query
-string is never logged. Plain HTTP exposes the token, so use it on trusted networks until TLS (step 3) lands.
+Or open `http://HOST:8445/?token=TOKEN` in a browser for an upload page.
 
-# Contributing
+| Flag | Default | What it does |
+|---|---|---|
+| `--upload` | off | Turn on the upload listener |
+| `--upload-port` | `8445` | Port for uploads |
+| `--upload-dir` | `./loot` | Where files are saved (must be separate from `--dir`) |
+| `--max-size` | `100MB` | Biggest allowed upload |
+| `--token` | random | Password. Also `CTF_SERVE_TOKEN` (hides it from `ps`) |
+| `--no-auth` | off | No password (prints a warning) |
+| `--overwrite` | off | Replace files. Otherwise a unique name is used |
 
-Contributions are welcome! Please feel free to submit a pull request or open an issue for any bugs or features you'd like to add.
+Safety built in: file names are cleaned, files are saved with owner-only permissions, uploads stream to disk, and tokens are never logged.
 
-# License
+## Post-quantum HTTPS
 
-This project is licensed under the MIT License. See the LICENSE file for details.
+Add `--tls` and the server speaks TLS 1.3 with **hybrid post-quantum key exchange** (ML-KEM). That protects traffic from "record now, crack later" attacks.
 
-# Contact
+```bash
+./ctf_serve --tls                # HTTP on 8080 + HTTPS on 8443
+./ctf_serve --tls --no-http      # HTTPS only
+./ctf_serve --tls --tls-strict   # strictest mode (CNSA 2.0 style)
+```
 
-For questions or feedback, please open an issue on GitHub or contact the repository maintainer
+It makes a throwaway certificate in memory and prints its SHA-256 fingerprint so you can check it. In the `_loot` build, uploads use HTTPS too.
+
+**Good to know:**
+- Normal browsers work. `--tls-strict` may break them. That is on purpose.
+- `curl` or OpenSSL older than **3.5** cannot connect over `--tls`, because they lack post-quantum support.
+- The certificate signature is still classical (ECDSA P-384). Go does not support post-quantum certificates yet.
+
+More detail: [docs/TLS.md](docs/TLS.md).
+
+## Build it yourself
+
+You need Go 1.26+ (and `make`, optionally).
+
+```bash
+make test       # vet + tests
+make all        # every platform, normal build, into bin/
+make loot       # upload build for this machine
+```
+
+By hand (static, no CGO):
+
+```bash
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ctf_serve ./cmd/ctf_serve
+CGO_ENABLED=0 go build -trimpath -tags loot -ldflags "-s -w" -o ctf_serve_loot ./cmd/ctf_serve
+```
+
+Every pull request runs `go vet`, tests, `staticcheck`, `gosec`, and `govulncheck`.
+
+## Contributing
+
+Bugs and ideas are welcome. Open an issue or a pull request.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
