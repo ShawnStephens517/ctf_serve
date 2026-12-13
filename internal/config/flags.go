@@ -17,6 +17,10 @@ Usage: ctf_serve [flags]
 Flags:
 `
 
+// ExtraFlags, when non-nil, registers additional flags (used by the optional
+// `loot` build). It is nil in the default build.
+var ExtraFlags func(fs *pflag.FlagSet, getenv func(string) string)
+
 // Parse builds a Config from args and env. It never prompts unless
 // -I/--interactive is given; interactive prompting is done by the caller via
 // Prompt. Environment variables CTF_SERVE_DIR, CTF_SERVE_BIND and
@@ -53,6 +57,9 @@ func Parse(args []string, getenv func(string) string, errOut io.Writer) (*Config
 	fs.BoolVarP(&c.Interactive, "interactive", "I", false, "prompt for directory, interface and port")
 	fs.StringVar(&header, "server-header", "", "spoof the Server header: nginx, apache, traefik, iis, or any custom string (default: none)")
 	fs.BoolVar(&version, "version", false, "print version and exit")
+	if ExtraFlags != nil {
+		ExtraFlags(fs, getenv)
+	}
 	fs.Usage = func() {
 		fmt.Fprint(errOut, Usage)
 		fs.PrintDefaults()

@@ -156,6 +156,38 @@ You can also display a help guide with detailed information on usage and flags:
 ./ctf_serve_linux_amd64 --help
 ```
 
+# Upload ("loot") mode
+
+Uploads are **not in the normal binary**. Build with the `loot` tag (`make loot`, or
+`go build -tags loot ./cmd/ctf_serve`) **and** pass `--upload` at runtime. Both are required;
+the default build has no upload code and rejects `--upload` as an unknown flag.
+
+```
+ctf_serve --upload                      # listener on :8445, ./loot, random token printed
+ctf_serve --upload --token S3cretTok --max-size 500MB --upload-dir /tmp/loot
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--upload` | off | enable the upload listener |
+| `--upload-port` | 8445 | separate port (non-root); must differ from `--port` |
+| `--upload-dir` | `./loot` | where files land; must not be inside/contain `--dir` |
+| `--max-size` | 100MB | per-request cap (413 beyond it) |
+| `--token` | random | `Authorization: Bearer` or `?token=`; also `CTF_SERVE_TOKEN` (env avoids `ps` exposure) |
+| `--no-auth` | off | disable auth (prints a warning) |
+| `--overwrite` | off | replace existing files; otherwise a unique suffix is added |
+
+```
+curl -T file.bin -H "Authorization: Bearer $TOKEN" http://HOST:8445/       # PUT, keeps name
+curl -F file=@file.bin "http://HOST:8445/?token=$TOKEN"                     # POST form
+curl -X DELETE -H "Authorization: Bearer $TOKEN" http://HOST:8445/file.bin  # DELETE
+```
+Browsers: open `http://HOST:8445/?token=TOKEN` for an upload form.
+
+Security notes: names are reduced to one safe path element; files are written with mode 0600 via a
+rooted handle (no symlink escape); bodies stream to disk; token compare is constant time; the query
+string is never logged. Plain HTTP exposes the token, so use it on trusted networks until TLS (step 3) lands.
+
 # Contributing
 
 Contributions are welcome! Please feel free to submit a pull request or open an issue for any bugs or features you'd like to add.

@@ -59,17 +59,33 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	defer srv.Close()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(sigCtx)
+	defer cancel()
+
+	lootDone, err := startLoot(ctx, cancel, cfg, opts, out)
+	if err != nil {
+		fmt.Fprintln(errOut, "error:", err)
+		return 2
+	}
 
 	onListen := func(a net.Addr) {
 		if !cfg.Quiet {
 			fmt.Fprintf(out, "Serving %s on http://%s (Ctrl+C to stop)\n", cfg.Directory, a)
 		}
 	}
-	if err := server.Serve(ctx, cfg.Addr(), srv.Handler(), nil, onListen); err != nil {
-		fmt.Fprintln(errOut, "error:", err)
-		return 1
+	serveErr := server.Serve(ctx, cfg.Addr(), srv.Handler(), nil, onListen)
+	cancel() // stop the loot listener (if any) as well
+	var lootErr error
+	if lootDone != nil {
+		lootErr = <-lootDone
+	}
+	for _, err := range []error{serveErr, lootErr} {
+		if err != nil {
+			fmt.Fprintln(errOut, "error:", err)
+			return 1
+		}
 	}
 	if !cfg.Quiet {
 		fmt.Fprintln(out, "Shut down cleanly.")
