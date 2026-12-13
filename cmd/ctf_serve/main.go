@@ -3,13 +3,19 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
+	"time"
 
+	"github.com/shawnstephens517/ctf_serve/internal/access"
 	"github.com/shawnstephens517/ctf_serve/internal/config"
 	"github.com/shawnstephens517/ctf_serve/internal/server"
 	"github.com/shawnstephens517/ctf_serve/internal/tlsconf"
@@ -52,6 +58,20 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		Allow: cfg.Allow, Deny: cfg.Deny,
 		HashCache: cfg.HashCache, HashMaxBytes: cfg.HashMaxMB << 20,
 	}
+	filter := access.NewIPFilter(cfg.AllowIP, cfg.DenyIP)
+	opts.Access = access.GateConfig{Filter: filter, Limiter: access.NewFailLimiter(5, 10*time.Second), TrustProxy: cfg.TrustProxy}
+	if cfg.HasAuth() {
+		if opts.Access.Creds, err = access.NewCredentials(cfg.AuthUser, cfg.AuthPass, cfg.AuthToken); err != nil {
+			fmt.Fprintln(errOut, "error:", err)
+			return 1
+		}
+	}
+	// Connection-level guard: IP filter (unless the peer is a trusted proxy,
+	// in which case the gate checks the forwarded address) and connection cap.
+	guard := access.Guard{MaxConns: cfg.MaxConns}
+	if !cfg.TrustProxy {
+		guard.Filter = filter
+	}
 	if !cfg.Quiet {
 		opts.AccessLog = out
 		if !cfg.NoBanner {
@@ -69,8 +89,13 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	defer stop()
 	ctx, cancel := context.WithCancel(sigCtx)
 	defer cancel()
+	if cfg.Timeout > 0 {
+		var tcancel context.CancelFunc
+		ctx, tcancel = context.WithTimeout(ctx, cfg.Timeout)
+		defer tcancel()
+	}
 
-	var wrap server.ListenerWrapper // nil = plain HTTP
+	var wrap server.ListenerWrapper // TLS layer; nil = plain HTTP
 	var prov tlsconf.Provider
 	if cfg.TLS {
 		prov, err = tlsconf.New(tlsconf.Options{
@@ -94,7 +119,13 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 
-	lootDone, err := startLoot(ctx, cancel, cfg, opts, out, wrap)
+	guarded := server.Chain(guard, wrap)
+	if err := announceAccess(out, cfg, srv, cancel); err != nil {
+		fmt.Fprintln(errOut, "error:", err)
+		return 2
+	}
+
+	lootDone, err := startLoot(ctx, cancel, cfg, opts, out, wrap, guard)
 	if err != nil {
 		fmt.Fprintln(errOut, "error:", err)
 		return 2
@@ -114,10 +145,10 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	var ls []listener
 	if !cfg.TLS || !cfg.NoHTTP {
-		ls = append(ls, listener{cfg.Addr(), nil, "http"})
+		ls = append(ls, listener{cfg.Addr(), server.Chain(guard, nil), "http"})
 	}
 	if cfg.TLS {
-		ls = append(ls, listener{cfg.TLSAddr(), wrap, "https"})
+		ls = append(ls, listener{cfg.TLSAddr(), guarded, "https"})
 	}
 	errs := make(chan error, len(ls))
 	for _, l := range ls {
@@ -147,6 +178,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	if !cfg.Quiet {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			fmt.Fprintf(out, "Timeout (%s) reached.\n", cfg.Timeout)
+		}
 		fmt.Fprintln(out, "Shut down cleanly.")
 	}
 	return 0
@@ -157,4 +191,79 @@ func banner(w io.Writer) {
 		"/ __)(_  _)(  __)    / ___)(  __)(  _ \\/ )( \\(  __)\n"+
 		"( (__   )(   ) _)____ \\___ \\ ) _)  )   /\\ \\/ / ) _) \n"+
 		"\\___) (__) (__)(____)(____/(____)(__\\_) \\__/ (____)\n\n")
+}
+
+// linkBase returns scheme://host:port for printed URLs.
+func linkBase(cfg *config.Config) string {
+	scheme, port := "http", cfg.Port
+	if cfg.TLS {
+		scheme, port = "https", cfg.TLSPort
+	}
+	host := cfg.LinkHost
+	if host == "" {
+		host = cfg.IP
+		if a, err := netip.ParseAddr(cfg.IP); err == nil && a.IsUnspecified() {
+			host = firstLocalIP()
+		}
+		if a, err := netip.ParseAddr(host); err == nil && a.Is6() {
+			host = "[" + host + "]"
+		}
+		host += ":" + strconv.Itoa(port)
+	}
+	return scheme + "://" + host
+}
+
+func firstLocalIP() string {
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsGlobalUnicast() {
+			return n.IP.String()
+		}
+	}
+	return "127.0.0.1"
+}
+
+// announceAccess mints the --share links and prints the access summary.
+func announceAccess(out io.Writer, cfg *config.Config, srv *server.Server, cancel context.CancelFunc) error {
+	base := linkBase(cfg)
+	say := func(f string, a ...any) {
+		if !cfg.Quiet {
+			fmt.Fprintf(out, f, a...)
+		}
+	}
+	if cfg.HasAuth() && !cfg.TLS {
+		say("WARNING: login is enabled without --tls; credentials and cookies cross the network in clear text.\n")
+	}
+	if cfg.AutoToken {
+		say("Access token: %s\n  %s/?token=%s\n  curl -H 'Authorization: Bearer %s' %s/FILE\n", cfg.AuthToken, base, cfg.AuthToken, cfg.AuthToken, base)
+	}
+	if cfg.AuthUser != "" {
+		say("Login: user %q (HTTP Basic)\n", cfg.AuthUser)
+	}
+	if len(cfg.Shares) == 0 {
+		return nil
+	}
+	if !cfg.HasAuth() {
+		say("WARNING: no --auth/--auth-token, so every file is readable without a link. Links only expire when a login is required.\n")
+	}
+	uses := cfg.MaxUses()
+	for _, f := range cfg.Shares {
+		p, tok, err := srv.Share(f, cfg.ShareTTL, uses)
+		if err != nil {
+			return err
+		}
+		u := url.URL{Path: p, RawQuery: access.SigParam + "=" + tok}
+		limit := "until expiry"
+		if uses > 0 {
+			limit = fmt.Sprintf("%d download(s)", uses)
+		}
+		say("Share %s (valid %s, %s):\n  %s%s\n", f, cfg.ShareTTL, limit, base, u.String())
+	}
+	if cfg.ExitAfterOnce {
+		srv.ExitWhenSpent(func() {
+			say("All share links used; shutting down.\n")
+			cancel()
+		})
+	}
+	return nil
 }

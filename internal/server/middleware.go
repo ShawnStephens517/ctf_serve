@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/shawnstephens517/ctf_serve/internal/access"
 )
 
 // headers sets the optional spoofed Server header and baseline security headers.
@@ -58,6 +60,6 @@ func accessLog(l *log.Logger, next http.Handler) http.Handler {
 		if err != nil {
 			ip = r.RemoteAddr
 		}
-		l.Printf("%s %s %s %q %d %d", time.Now().Format(time.RFC3339), ip, r.Method, r.URL.RequestURI(), rec.status, rec.size)
+		l.Printf("%s %s %s %q %d %d", time.Now().Format(time.RFC3339), ip, r.Method, access.RedactURI(r.URL), rec.status, rec.size)
 	})
 }

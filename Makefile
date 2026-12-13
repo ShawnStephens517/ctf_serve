@@ -16,6 +16,7 @@ frontend:
 fuzz:
 	go test ./internal/server -run '^$$' -fuzz '^FuzzResolve$$' -fuzztime 30s
 	go test ./internal/server -run '^$$' -fuzz '^FuzzRequestPath$$' -fuzztime 30s
+	go test ./internal/access -run '^$$' -fuzz '^FuzzVerify$$' -fuzztime 30s
 
 # Build both Linux variants and enforce the 15 MB cap.
 sizecheck:

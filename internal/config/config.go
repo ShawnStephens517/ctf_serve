@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/shawnstephens517/ctf_serve/internal/listing"
 )
@@ -45,7 +46,28 @@ type Config struct {
 	Allow, Deny []string // glob filters (see --allow/--deny)
 	HashCache   bool     // cache file digests in memory
 	HashMaxMB   int64    // largest file (MiB) the hash button will read; 0 = unlimited
+
+	// Access control (Phase B).
+	AuthUser, AuthPass string         // HTTP Basic, both empty when off
+	AuthToken          string         // bearer token; empty when off
+	AutoToken          bool           // AuthToken was generated (print the URL)
+	AllowIP, DenyIP    []netip.Prefix // connection allow/deny lists
+	TrustProxy         bool           // use the right-most X-Forwarded-For
+	MaxConns           int            // simultaneous connection cap; 0 = none
+	Shares             []string       // files to mint signed links for
+	ShareTTL           time.Duration  // lifetime of share links
+	ShareOnce          bool           // links work once
+	ShareMax           int            // links work N times (0 = unlimited)
+	LinkHost           string         // host used in printed links ("" = auto)
+	Timeout            time.Duration  // exit after this long; 0 = never
+	ExitAfterOnce      bool           // exit once every share link is used up
 }
+
+// Defaults for the access-control flags.
+const (
+	DefaultShareTTL = 15 * time.Minute
+	DefaultMaxConns = 512
+)
 
 // ResolveTheme picks the page theme. An explicit --theme wins. Otherwise a
 // Server header that looks like nginx or Apache selects the matching classic
@@ -139,6 +161,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("bad glob %q: %w", g, err)
 		}
 	}
+	if err := c.validateAccess(); err != nil {
+		return err
+	}
 	abs, err := filepath.Abs(c.Directory)
 	if err != nil {
 		return err
@@ -152,4 +177,71 @@ func (c *Config) Validate() error {
 	}
 	c.Directory = abs
 	return nil
+}
+
+func (c *Config) validateAccess() error {
+	if c.ShareTTL == 0 {
+		c.ShareTTL = DefaultShareTTL
+	}
+	if c.MaxConns < 0 {
+		return errors.New("--max-conns must be 0 or more")
+	}
+	if c.Timeout < 0 {
+		return errors.New("--timeout must be positive")
+	}
+	if len(c.Shares) == 0 {
+		if c.ShareOnce || c.ShareMax != 0 || c.ShareTTL != DefaultShareTTL || c.LinkHost != "" || c.ExitAfterOnce {
+			return errors.New("--ttl, --once, --max-downloads, --link-host and --exit-after-once need --share")
+		}
+		return nil
+	}
+	if c.Quiet {
+		return errors.New("--share with --quiet would never show the links")
+	}
+	if c.ShareTTL <= 0 || c.ShareTTL > 7*24*time.Hour {
+		return errors.New("--ttl must be between 1s and 168h")
+	}
+	if c.ShareMax < 0 {
+		return errors.New("--max-downloads must be 0 or more")
+	}
+	if c.ShareOnce && c.ShareMax > 1 {
+		return errors.New("--once and --max-downloads N (N>1) conflict")
+	}
+	if c.ExitAfterOnce && !c.ShareOnce && c.ShareMax == 0 {
+		return errors.New("--exit-after-once needs --once or --max-downloads (unlimited links never run out)")
+	}
+	if c.LinkHost != "" && !validLinkHost(c.LinkHost) {
+		return fmt.Errorf("invalid --link-host %q (host or host:port, no scheme)", c.LinkHost)
+	}
+	return nil
+}
+
+func validLinkHost(h string) bool {
+	if host, port, err := net.SplitHostPort(h); err == nil {
+		if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+			return false
+		}
+		h = host
+	}
+	h = strings.Trim(h, "[]")
+	if _, err := netip.ParseAddr(h); err == nil {
+		return true
+	}
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	for _, r := range h {
+		if !(r == '-' || r == '.' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// MaxUses returns the use limit for share links (1 for --once).
+func (c Config) MaxUses() int {
+	if c.ShareOnce {
+		return 1
+	}
+	return c.ShareMax
 }
