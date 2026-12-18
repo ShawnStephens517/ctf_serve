@@ -120,7 +120,7 @@ jobs:
         with:
           subject-path: dist/ctf_serve_*
       - name: Attach the SBOM to the provenance
-        uses: actions/attest-sbom@v2
+        uses: actions/attest-sbom@v4
         with:
           subject-path: dist/ctf_serve_linux_amd64
           sbom-path: dist/ctf_serve.spdx.json
